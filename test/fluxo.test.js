@@ -73,7 +73,7 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
   assert.equal((await anonimo('POST', '/api/senha/esqueci', { login: 'ana' + sufixo })).status, 200);
   assert.equal((await anonimo('POST', '/api/senha/esqueci', { login: 'ninguem' + sufixo })).status, 200);
   if (process.env.DATABASE_URL) {
-    const db = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c search_path=montagens' });
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c search_path=loveyou' });
     await db.connect();
     const t = 'token-de-teste-' + sufixo;
     await db.query(`insert into redefinicoes_senha select $1, id, now() + interval '1 hour' from usuarios where usuario = $2`,

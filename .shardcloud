@@ -1,7 +1,7 @@
-DISPLAY_NAME=montagens
+DISPLAY_NAME=loveyou
 MAIN=server.js
 MEMORY=512
 VERSION=22.17.1
 LANGUAGE=node
-SUBDOMAIN=montagens
+SUBDOMAIN=loveyou
 APPID=c3609a6a-c570-4dfb-8657-f80c535cc709

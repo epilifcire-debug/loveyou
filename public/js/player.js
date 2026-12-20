@@ -10,7 +10,7 @@ document.querySelector('.versao').textContent = window.APP_VERSAO || '';
     if (r.status === 404) return location.replace('/404.html');
     if (!r.ok) throw 0;
     const m = await r.json();
-    document.title = m.nomes + ' · Montagens';
+    document.title = m.nomes + ' · loveyou';
     Animacao.iniciar(document.getElementById('c'), { nomes: m.nomes, frases: m.frases, foto: base + '/foto' });
   } catch {
     const msg = document.getElementById('msg');

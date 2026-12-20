@@ -1,5 +1,5 @@
-// Service worker do Montagens. O servidor troca o marcador de versão pela versão do package.json.
-const CACHE = 'montagens-__VERSAO__';
+// Service worker do loveyou. O servidor troca o marcador de versão pela versão do package.json.
+const CACHE = 'loveyou-__VERSAO__';
 const BASE = ['/', '/player.html', '/estilo.css', '/js/app.js', '/js/animacao.js', '/js/pwa.js', '/versao.js', '/logo.svg',
   '/manifest.webmanifest', '/icons/icon-192.png', '/404.html', '/erro.html', '/atualizar.html',
   '/js/player.js', '/js/pagina.js', '/js/atualizar.js'];

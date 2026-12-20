@@ -1,9 +1,9 @@
-# Montagens
+# loveyou
 
 Web app (PWA) para criar montagens: fogos que viram coração, a foto do casal, os nomes e frases. Toda montagem nasce privada; o dono pode publicar um link, deixar privada de novo ou apagar.
 
 - **Servidor:** Node 22 + Express (`server.js`), que serve a API e as telas (`public/`).
-- **Banco:** Postgres `efcsys` no Shard Cloud. O app cria e atualiza o schema `montagens` sozinho ao iniciar (`db/schema.sql`).
+- **Banco:** Postgres `efcsys` no Shard Cloud. O app cria e atualiza o schema `loveyou` sozinho ao iniciar (`db/schema.sql`).
 - **Fotos:** guardadas no próprio Postgres (coluna `bytea`), como no sistema PCD. Sem serviço extra.
 - **Login:** feito pelo próprio app (senha com bcrypt, sessão em cookie httpOnly). "Esqueci a senha" envia um link por SMTP que vale por 1 hora.
 - **Versão:** campo `version` do `package.json`; aparece abaixo de "by: efcsys" e no nome do cache do PWA.

@@ -1,8 +1,8 @@
--- Montagens: schema próprio dentro do banco Postgres "efcsys" no Shard Cloud.
+-- loveyou: schema próprio dentro do banco Postgres "efcsys" no Shard Cloud.
 -- Idempotente: o servidor executa este arquivo a cada inicialização.
 
-create schema if not exists montagens;
-set search_path to montagens;
+create schema if not exists loveyou;
+set search_path to loveyou;
 
 create table if not exists usuarios (
   id            bigint generated always as identity primary key,

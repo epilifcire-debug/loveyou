@@ -12,7 +12,7 @@ const PROD = env.NODE_ENV === 'production';
 const SESSAO_DIAS = 30;
 const HASH_FALSO = bcrypt.hashSync('nenhuma-senha', 12);
 
-const db = new pg.Pool({ connectionString: env.DATABASE_URL, options: '-c search_path=montagens' });
+const db = new pg.Pool({ connectionString: env.DATABASE_URL, options: '-c search_path=loveyou' });
 
 // Fotos ficam no próprio Postgres (bytea), como no sistema PCD.
 function enviarFoto(res, foto, cache) {
@@ -138,7 +138,7 @@ app.post('/api/senha/esqueci', limitar, async (req, res) => {
     const link = `${env.APP_URL}/#/redefinir?token=${t}`;
     if (!smtp) console.error('SMTP não configurado: link de redefinição não enviado.');
     else await smtp.sendMail({
-      from: env.SMTP_FROM, to: rows[0].email, subject: 'Montagens: criar senha nova',
+      from: env.SMTP_FROM, to: rows[0].email, subject: 'loveyou: criar senha nova',
       text: `Para criar uma senha nova, abra o link abaixo (vale por 1 hora):\n\n${link}\n\nSe não foi você, ignore este e-mail.`,
     }).catch((e) => console.error('Falha ao enviar e-mail de redefinição:', e.message));
   }
@@ -239,4 +239,4 @@ app.use((err, req, res, _next) => {
 await db.query(readFileSync(new URL('./db/schema.sql', import.meta.url), 'utf8'));
 await db.query('delete from sessoes where expira_em < now()');
 const porta = Number(env.PORT || 80);
-app.listen(porta, () => console.log(`Montagens ${VERSAO} na porta ${porta}`));
+app.listen(porta, () => console.log(`loveyou ${VERSAO} na porta ${porta}`));
