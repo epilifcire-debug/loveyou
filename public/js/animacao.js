@@ -1,8 +1,8 @@
 'use strict';
-// Fogos → coração → foto em faíscas → nomes → frases, em loop. Baseado na animação de referência aprovada.
-// Uso: const parar = Animacao.iniciar(canvas, { nomes, frases, foto }); foto = URL da imagem.
+// Fogos → coração → fotos em faíscas intercaladas com nomes e frases, em loop. Baseado na animação de referência aprovada.
+// Uso: const parar = Animacao.iniciar(canvas, { nomes, frases, fotos }); fotos = lista de URLs (até 5).
 window.Animacao = {
-  iniciar(cv, { nomes, frases = [], foto }) {
+  iniciar(cv, { nomes, frases = [], fotos = [] }) {
     const ctx = cv.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const PINK = ['#ff4fa3', '#ff8fc7', '#ffd1e8', '#ffffff', '#ff2d8a'];
@@ -17,10 +17,16 @@ window.Animacao = {
       return [f.slice(0, melhor), f.slice(melhor + 1)];
     };
     const SEQ = [{ type: 'fire' }, { type: 'heart' }];
-    const img = foto && Object.assign(new Image(), { src: foto });
-    if (img) SEQ.push({ type: 'foto' });
-    SEQ.push({ type: 'text', lines: linhas(nomes), size: 0.12 });
-    for (const f of frases) { const l = linhas(f); SEQ.push({ type: 'text', lines: l, size: l.length === 1 && f.length <= 10 ? 0.2 : 0.13 }); }
+    // Foto 1, nomes, foto 2, frase 1, foto 3, frase 2... (o que sobrar vai no fim).
+    const imgs = fotos.map((src) => Object.assign(new Image(), { src }));
+    const textos = [{ type: 'text', lines: linhas(nomes), size: 0.12 }, ...frases.map((f) => {
+      const l = linhas(f);
+      return { type: 'text', lines: l, size: l.length === 1 && f.length <= 10 ? 0.2 : 0.13 };
+    })];
+    for (let i = 0; i < Math.max(imgs.length, textos.length); i++) {
+      if (imgs[i]) SEQ.push({ type: 'foto', img: imgs[i] });
+      if (textos[i]) SEQ.push(textos[i]);
+    }
 
     let W, H, cell, fc, scenes, idx, nextSpawn, t0, raf, ativo = true;
     const lerp = (a, b, p) => a + (b - a) * p, clamp = (v) => Math.max(0, Math.min(1, v));
@@ -48,7 +54,8 @@ window.Animacao = {
     }
 
     function heartPath(o) {
-      const cx = W / 2, cy = H * 0.42, s = Math.min((W * 0.7) / 32, (H * 0.38) / 29);
+      // Coração grande: ~92% da largura no celular; o meio dele fica na mesma altura dos textos.
+      const s = Math.min((W * 0.92) / 32, (H * 0.5) / 29), cx = W / 2, cy = H * 0.45 - 2.5 * s;
       o.beginPath();
       for (let t = 0; t <= Math.PI * 2 + 0.01; t += 0.01) {
         const x = cx + s * 16 * Math.pow(Math.sin(t), 3);
@@ -59,13 +66,16 @@ window.Animacao = {
       return { cx, cy, s };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto recortada em coração, preenchendo o coração todo (como "cover").
-    const drawFotoAlvo = (o) => {
+    // Foto recortada em coração, preenchendo o coração todo. O ponto a 40% da altura da foto,
+    // onde costumam ficar os rostos, vai para a parte mais larga do coração, sem deixar faixa vazia.
+    const drawFotoAlvo = (img) => (o) => {
       const { cx, cy, s } = heartPath(o);
       o.clip();
-      const k = Math.max((s * 34) / img.naturalWidth, (s * 32) / img.naturalHeight);
+      const k = Math.max((s * 33) / img.naturalWidth, (s * 30) / img.naturalHeight);
       const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-      o.drawImage(img, cx - iw / 2, cy - s * 3 - ih / 2, iw, ih);
+      const topo = cy - 12.5 * s, base = cy + 17.5 * s;
+      const iy = Math.min(topo, Math.max(base - ih, cy - 4 * s - 0.4 * ih));
+      o.drawImage(img, cx - iw / 2, iy, iw, ih);
     };
 
     const drawText = (item) => (o) => {
@@ -95,8 +105,8 @@ window.Animacao = {
       const item = SEQ[i % SEQ.length];
       if (item.type === 'fire') return makeFire(start);
       const foto = item.type === 'foto';
-      if (foto && !(img.complete && img.naturalWidth)) return null; // foto ainda carregando: pula esta volta
-      const pts = foto ? rasterTargets(drawFotoAlvo, fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
+      if (foto && !(item.img.complete && item.img.naturalWidth)) return null; // foto ainda carregando: pula esta volta
+      const pts = foto ? rasterTargets(drawFotoAlvo(item.img), fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
       if (!pts.length) return null;
       const bx = W / 2 + (Math.random() - 0.5) * W * 0.25, by = H * (0.22 + Math.random() * 0.08);
       const scale = Math.min(W, H) * 0.5;

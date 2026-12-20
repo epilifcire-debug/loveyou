@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 const PUBLICAS = ['login', 'cadastro', 'esqueci', 'enviado', 'redefinir'];
 const ABA = { inicio: 'inicio', montagem: 'inicio', nova: 'nova', nova2: 'nova', nova3: 'nova' };
 let eu = null;
-const rascunho = { foto: null, nomes: '', frases: [] }; // foto: data URL JPEG já reduzida
+const rascunho = { fotos: [], nomes: '', frases: [] }; // fotos: data URLs JPEG já reduzidas, até 5
 let pararPrevia = null;
 
 async function api(caminho, opcoes = {}) {
@@ -29,7 +29,7 @@ async function rota() {
     try { eu = await api('/eu'); } catch { return; }
   }
   if (tela === 'login' && eu) return (location.hash = '#/inicio');
-  if (tela === 'nova2' && !rascunho.foto) return (location.hash = '#/nova');
+  if (tela === 'nova2' && !rascunho.fotos.length) return (location.hash = '#/nova');
   if (tela === 'nova3' && !rascunho.nomes) return (location.hash = '#/nova2');
 
   pararPrevia?.(); pararPrevia = null;
@@ -40,7 +40,7 @@ async function rota() {
   window.scrollTo(0, 0);
 
   if (tela === 'inicio') carregarLista();
-  if (tela === 'nova3') pararPrevia = Animacao.iniciar($('#previa'), { nomes: rascunho.nomes, frases: rascunho.frases, foto: rascunho.foto });
+  if (tela === 'nova3') pararPrevia = Animacao.iniciar($('#previa'), { nomes: rascunho.nomes, frases: rascunho.frases, fotos: rascunho.fotos });
   if (tela === 'montagem') carregarMontagem(id);
 }
 
@@ -80,24 +80,32 @@ $('#sair').addEventListener('click', async () => {
   eu = null; location.hash = '#/login';
 });
 
-// ----- passo 1: foto (reduzida no aparelho para no máximo 1600 px) -----
+// ----- passo 1: fotos (reduzidas no aparelho para no máximo 1280 px, que basta para as faíscas) -----
+async function reduzir(arq) {
+  const img = await createImageBitmap(arq);
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+function mostrarFotos() {
+  $('#miniaturas').replaceChildren(...rascunho.fotos.map((f, i) => el('div', { className: 'miniatura' },
+    el('img', { src: f, alt: `Foto ${i + 1}` }), el('span', { textContent: i + 1 }),
+    el('button', { type: 'button', textContent: '×', ariaLabel: `Remover foto ${i + 1}`, onclick: () => { rascunho.fotos.splice(i, 1); mostrarFotos(); } }))));
+  $('#foto-escolher').hidden = rascunho.fotos.length >= 5;
+  $('#foto-texto').textContent = rascunho.fotos.length ? `Adicionar mais fotos (${rascunho.fotos.length} de 5)` : 'Toque para escolher as fotos (até 5)';
+  $('#passo1').disabled = !rascunho.fotos.length;
+}
 $('#foto').addEventListener('change', async (e) => {
-  const arq = e.target.files[0];
+  const arqs = [...e.target.files];
+  e.target.value = '';
   $('#foto-msg').textContent = '';
-  if (!arq) return;
-  try {
-    const img = await createImageBitmap(arq);
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    rascunho.foto = c.toDataURL('image/jpeg', 0.85);
-    $('#foto-previa').src = rascunho.foto;
-    $('#foto-previa').hidden = false;
-    $('#foto-texto').hidden = true;
-    $('#passo1').disabled = false;
-  } catch {
-    $('#foto-msg').textContent = 'Não foi possível abrir esta foto. Tente outra (JPG ou PNG).';
+  const vagas = 5 - rascunho.fotos.length;
+  if (arqs.length > vagas) $('#foto-msg').textContent = `Só cabem mais ${vagas} foto(s); usei as primeiras.`;
+  for (const arq of arqs.slice(0, vagas)) {
+    try { rascunho.fotos.push(await reduzir(arq)); } catch { $('#foto-msg').textContent = 'Não foi possível abrir uma das fotos. Tente outra (JPG ou PNG).'; }
   }
+  mostrarFotos();
 });
 $('#passo1').addEventListener('click', () => (location.hash = '#/nova2'));
 
@@ -105,9 +113,9 @@ $('#criar').addEventListener('click', async (e) => {
   e.target.disabled = true;
   try {
     const { id } = await api('/montagens', { method: 'POST', body: rascunho });
-    Object.assign(rascunho, { foto: null, nomes: '', frases: [] });
+    Object.assign(rascunho, { fotos: [], nomes: '', frases: [] });
     $('[data-form="nova2"]').reset();
-    $('#foto').value = ''; $('#foto-previa').hidden = true; $('#foto-texto').hidden = false; $('#passo1').disabled = true;
+    mostrarFotos();
     location.hash = '#/montagem/' + id;
   } catch (err) { aviso($('#criar-msg'), err.message); } finally { e.target.disabled = false; }
 });

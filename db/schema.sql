@@ -32,11 +32,21 @@ create table if not exists montagens (
   usuario_id    bigint not null references usuarios(id) on delete cascade,
   nomes         text not null check (length(nomes) between 1 and 60),
   frases        text[] not null default '{}' check (cardinality(frases) <= 3),
-  foto          bytea not null,             -- JPEG (até 5 MB), guardada no próprio banco
+  fotos         bytea[] not null check (cardinality(fotos) between 1 and 5),  -- JPEGs no próprio banco, na ordem da animação
   publica       boolean not null default false,  -- toda montagem nasce privada
   slug          text unique,                -- gerado na primeira publicação
   criado_em     timestamptz not null default now()
 );
+-- v0.1.1 tinha uma foto só (coluna "foto"): passa para a lista "fotos".
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'loveyou' and table_name = 'montagens' and column_name = 'foto') then
+    alter table montagens add column fotos bytea[];
+    update montagens set fotos = array[foto];
+    alter table montagens alter column fotos set not null,
+      add constraint montagens_fotos_check check (cardinality(fotos) between 1 and 5),
+      drop column foto;
+  end if;
+end $$;
 create index if not exists montagens_usuario_idx on montagens(usuario_id, criado_em desc);
 
 -- Administrador Master (primeiro admin). Sem senha: defina pelo "Esqueci a senha"

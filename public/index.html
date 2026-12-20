@@ -96,10 +96,11 @@
   <!-- NOVA: 1 FOTO -->
   <section data-tela="nova" hidden>
     <div class="steps"><span class="on"></span><span></span><span></span></div>
-    <h1>1. Foto</h1>
-    <p class="sub">Escolha uma foto de vocês. Rostos bem iluminados funcionam melhor.</p>
-    <label class="upload" for="foto"><span id="foto-texto">Toque para escolher a foto do seu aparelho</span><img id="foto-previa" alt="Foto escolhida" hidden>
-      <input id="foto" type="file" accept="image/*"></label>
+    <h1>1. Fotos</h1>
+    <p class="sub">Escolha de 1 a 5 fotos de vocês, na ordem em que vão aparecer. Fotos de perto, com os rostos bem iluminados, ficam mais nítidas.</p>
+    <div class="miniaturas" id="miniaturas"></div>
+    <label class="upload" for="foto" id="foto-escolher"><span id="foto-texto">Toque para escolher as fotos (até 5)</span>
+      <input id="foto" type="file" accept="image/*" multiple></label>
     <button class="btn" id="passo1" disabled>Continuar</button>
     <div class="msg erro" role="alert" id="foto-msg"></div>
   </section>

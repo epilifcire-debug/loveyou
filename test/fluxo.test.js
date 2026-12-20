@@ -42,24 +42,29 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
   assert.equal((await a2('POST', '/api/login', { login: `ana${sufixo}@x.com`, senha: '12345678' })).status, 200);
 
   // Montagem nasce privada e só o dono vê.
-  const criada = await a('POST', '/api/montagens', { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], foto: FOTO });
+  assert.equal((await a('POST', '/api/montagens', { nomes: 'X', fotos: [] })).status, 400);
+  assert.equal((await a('POST', '/api/montagens', { nomes: 'X', fotos: Array(6).fill(FOTO) })).status, 400);
+  assert.equal((await a('POST', '/api/montagens', { nomes: 'X', fotos: [FOTO, 'data:image/jpeg;base64,AAAA'] })).status, 400);
+  const criada = await a('POST', '/api/montagens', { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], fotos: [FOTO, FOTO] });
   assert.equal(criada.status, 201);
   const id = criada.dados.id;
   const lista = (await a('GET', '/api/montagens')).dados;
   assert.equal(lista.length, 1);
   assert.equal(lista[0].publica, false);
+  assert.equal(lista[0].total_fotos, 2);
   assert.equal((await b('GET', '/api/montagens')).dados.length, 0);
   assert.equal((await b('GET', `/api/montagens/${id}`)).status, 404);
-  assert.equal((await b('GET', `/api/montagens/${id}/foto`)).status, 404);
+  assert.equal((await b('GET', `/api/montagens/${id}/foto/1`)).status, 404);
   assert.equal((await b('DELETE', `/api/montagens/${id}`)).status, 404);
   assert.equal((await b('POST', `/api/montagens/${id}/publicar`)).status, 404);
-  assert.equal((await a('GET', `/api/montagens/${id}/foto`)).status, 200);
+  assert.equal((await a('GET', `/api/montagens/${id}/foto/2`)).status, 200);
+  assert.equal((await a('GET', `/api/montagens/${id}/foto/3`)).status, 404);
 
   // Publicar, acessar sem login, privar de novo.
   const { slug } = (await a('POST', `/api/montagens/${id}/publicar`)).dados;
   const anonimo = cliente();
-  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'] });
-  assert.equal((await anonimo('GET', `/api/p/${slug}/foto`)).status, 200);
+  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], total_fotos: 2 });
+  assert.equal((await anonimo('GET', `/api/p/${slug}/foto/1`)).status, 200);
   assert.equal((await a('POST', `/api/montagens/${id}/publicar`)).dados.slug, slug);
   assert.equal((await a('POST', `/api/montagens/${id}/privar`)).status, 200);
   assert.equal((await anonimo('GET', `/api/p/${slug}`)).status, 404);

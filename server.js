@@ -16,6 +16,7 @@ const db = new pg.Pool({ connectionString: env.DATABASE_URL, options: '-c search
 
 // Fotos ficam no próprio Postgres (bytea), como no sistema PCD.
 function enviarFoto(res, foto, cache) {
+  if (!foto) return erro(res, 404, 'Foto não encontrada.');
   res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': cache }).send(foto);
 }
 
@@ -80,7 +81,7 @@ app.use((req, res, next) => {
   });
   next();
 });
-app.use(express.json({ limit: '8mb' }));
+app.use(express.json({ limit: '20mb' })); // até 5 fotos em base64
 // CSRF: chamadas que alteram dados precisam do cabeçalho que só o fetch do próprio app envia.
 app.use('/api', (req, res, next) =>
   req.method === 'GET' || req.get('x-requested-with') === 'fetch' ? next() : erro(res, 403, 'Requisição recusada.'));
@@ -160,7 +161,7 @@ app.post('/api/senha/redefinir', limitar, async (req, res) => {
 });
 
 // ----- montagens (só do dono) -----
-const CAMPOS = 'id, nomes, frases, publica, slug, criado_em';
+const CAMPOS = 'id, nomes, frases, cardinality(fotos) as total_fotos, publica, slug, criado_em';
 const minha = async (req) =>
   (await db.query(`select ${CAMPOS} from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
 const RE_UUID = /^[0-9a-f-]{36}$/;
@@ -176,12 +177,17 @@ app.post('/api/montagens', exigirLogin, async (req, res) => {
   const frases = (Array.isArray(req.body.frases) ? req.body.frases : []).map((f) => String(f).trim()).filter(Boolean);
   if (!nomes || nomes.length > 60) return erro(res, 400, 'Informe os nomes do casal (até 60 caracteres).');
   if (frases.length > 3 || frases.some((f) => f.length > 60)) return erro(res, 400, 'Use até 3 frases, cada uma com até 60 caracteres.');
-  const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(req.body.foto || ''));
-  const foto = m && Buffer.from(m[1], 'base64');
-  if (!foto || foto[0] !== 0xff || foto[1] !== 0xd8 || foto.length > 5e6) return erro(res, 400, 'Escolha uma foto válida.');
+  const lista = Array.isArray(req.body.fotos) ? req.body.fotos : [];
+  if (lista.length < 1 || lista.length > 5) return erro(res, 400, 'Escolha de 1 a 5 fotos.');
+  const fotos = lista.map((f) => {
+    const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(f));
+    const b = m && Buffer.from(m[1], 'base64');
+    return b && b[0] === 0xff && b[1] === 0xd8 && b.length <= 3e6 ? b : null;
+  });
+  if (fotos.includes(null)) return erro(res, 400, 'Uma das fotos não é válida. Escolha outra.');
 
-  const { rows } = await db.query('insert into montagens (usuario_id, nomes, frases, foto) values ($1, $2, $3, $4) returning id',
-    [req.usuario.id, nomes, frases, foto]);
+  const { rows } = await db.query('insert into montagens (usuario_id, nomes, frases, fotos) values ($1, $2, $3, $4) returning id',
+    [req.usuario.id, nomes, frases, fotos]);
   res.status(201).json({ id: rows[0].id });
 });
 
@@ -191,8 +197,10 @@ app.get('/api/montagens/:id', exigirLogin, async (req, res) => {
   res.json(m);
 });
 
-app.get('/api/montagens/:id/foto', exigirLogin, async (req, res) => {
-  const { rows } = await db.query('select foto from montagens where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+// :n = posição da foto, de 1 a 5
+app.get('/api/montagens/:id/foto/:n', exigirLogin, async (req, res) => {
+  const { rows } = await db.query('select fotos[$3::int] as foto from montagens where id = $1 and usuario_id = $2',
+    [req.params.id, req.usuario.id, Number(req.params.n) || 0]);
   rows[0] ? enviarFoto(res, rows[0].foto, 'private, max-age=86400') : erro(res, 404, 'Montagem não encontrada.');
 });
 
@@ -215,11 +223,11 @@ app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
 
 // ----- link público -----
 app.get('/api/p/:slug', async (req, res) => {
-  const { rows } = await db.query('select nomes, frases from montagens where slug = $1 and publica', [req.params.slug]);
+  const { rows } = await db.query('select nomes, frases, cardinality(fotos) as total_fotos from montagens where slug = $1 and publica', [req.params.slug]);
   rows[0] ? res.json(rows[0]) : erro(res, 404, 'Montagem não encontrada.');
 });
-app.get('/api/p/:slug/foto', async (req, res) => {
-  const { rows } = await db.query('select foto from montagens where slug = $1 and publica', [req.params.slug]);
+app.get('/api/p/:slug/foto/:n', async (req, res) => {
+  const { rows } = await db.query('select fotos[$2::int] as foto from montagens where slug = $1 and publica', [req.params.slug, Number(req.params.n) || 0]);
   // no-cache: se o dono deixar privada, a foto para de aparecer na hora.
   rows[0] ? enviarFoto(res, rows[0].foto, 'no-cache') : erro(res, 404, 'Montagem não encontrada.');
 });
@@ -232,7 +240,7 @@ app.use((_req, res) => res.status(404).sendFile(PUB + '404.html'));
 app.use((err, req, res, _next) => {
   console.error(err);
   if (res.headersSent) return;
-  if (err.type === 'entity.too.large') return erro(res, 413, 'A foto é grande demais.');
+  if (err.type === 'entity.too.large') return erro(res, 413, 'As fotos são grandes demais.');
   req.path.startsWith('/api') ? erro(res, 500, 'Algo deu errado. Tente de novo.') : res.status(500).sendFile(PUB + 'erro.html');
 });
 
