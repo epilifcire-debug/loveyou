@@ -1,5 +1,5 @@
 'use strict';
-// Fogos → coração → foto → nomes → frases, em loop. Baseado na animação de referência aprovada.
+// Fogos → coração → foto em faíscas → nomes → frases, em loop. Baseado na animação de referência aprovada.
 // Uso: const parar = Animacao.iniciar(canvas, { nomes, frases, foto }); foto = URL da imagem.
 window.Animacao = {
   iniciar(cv, { nomes, frases = [], foto }) {
@@ -22,7 +22,7 @@ window.Animacao = {
     SEQ.push({ type: 'text', lines: linhas(nomes), size: 0.12 });
     for (const f of frases) { const l = linhas(f); SEQ.push({ type: 'text', lines: l, size: l.length === 1 && f.length <= 10 ? 0.2 : 0.13 }); }
 
-    let W, H, cell, scenes, idx, nextSpawn, t0, raf, ativo = true;
+    let W, H, cell, fc, scenes, idx, nextSpawn, t0, raf, ativo = true;
     const lerp = (a, b, p) => a + (b - a) * p, clamp = (v) => Math.max(0, Math.min(1, v));
     const easeOut = (p) => 1 - Math.pow(1 - p, 3), easeIO = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
     const dot = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
@@ -31,14 +31,19 @@ window.Animacao = {
       cv.width = Math.max(1, cv.clientWidth * dpr); cv.height = Math.max(1, cv.clientHeight * dpr);
       W = cv.width; H = cv.height;
       cell = Math.max(3 * dpr, Math.round(W / 170));
+      fc = Math.max(2, Math.round(cell * 0.6)); // faíscas da foto menores, para o rosto aparecer
       scenes = []; idx = 0; nextSpawn = 0; t0 = performance.now();
     }
 
-    function rasterTargets(drawFn) {
+    // Pontos de destino das faíscas; com `cor`, cada ponto leva a cor do pixel (usado na foto).
+    function rasterTargets(drawFn, passo = cell, cor = false) {
       const off = document.createElement('canvas'); off.width = W; off.height = H;
       const o = off.getContext('2d'); drawFn(o);
       const d = o.getImageData(0, 0, W, H).data, pts = [];
-      for (let y = 0; y < H; y += cell) for (let x = 0; x < W; x += cell) if (d[(y * W + x) * 4 + 3] > 128) pts.push({ x: x + cell / 2, y: y + cell / 2 });
+      for (let y = 0; y < H; y += passo) for (let x = 0; x < W; x += passo) {
+        const i = (y * W + x) * 4;
+        if (d[i + 3] > 128) pts.push({ x: x + passo / 2, y: y + passo / 2, c: cor && `rgb(${d[i]},${d[i + 1]},${d[i + 2]})` });
+      }
       return pts;
     }
 
@@ -54,6 +59,14 @@ window.Animacao = {
       return { cx, cy, s };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
+    // Foto recortada em coração, preenchendo o coração todo (como "cover").
+    const drawFotoAlvo = (o) => {
+      const { cx, cy, s } = heartPath(o);
+      o.clip();
+      const k = Math.max((s * 34) / img.naturalWidth, (s * 32) / img.naturalHeight);
+      const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+      o.drawImage(img, cx - iw / 2, cy - s * 3 - ih / 2, iw, ih);
+    };
 
     const drawText = (item) => (o) => {
       o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
@@ -81,17 +94,18 @@ window.Animacao = {
     function makeScene(i, start) {
       const item = SEQ[i % SEQ.length];
       if (item.type === 'fire') return makeFire(start);
-      if (item.type === 'foto') return { start, type: 'foto' };
-      const pts = rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
+      const foto = item.type === 'foto';
+      if (foto && !(img.complete && img.naturalWidth)) return null; // foto ainda carregando: pula esta volta
+      const pts = foto ? rasterTargets(drawFotoAlvo, fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
       if (!pts.length) return null;
       const bx = W / 2 + (Math.random() - 0.5) * W * 0.25, by = H * (0.22 + Math.random() * 0.08);
       const scale = Math.min(W, H) * 0.5;
       const parts = pts.map((p) => {
         const a = Math.random() * Math.PI * 2, d = (0.15 + Math.random() * 0.35) * scale;
-        return { tx: p.x, ty: p.y, dx: Math.cos(a) * d, dy: Math.sin(a) * d, c: PINK[(Math.random() * PINK.length) | 0], delay: Math.random() * DELAY, tw: Math.random() * 6 };
+        return { tx: p.x, ty: p.y, dx: Math.cos(a) * d, dy: Math.sin(a) * d, c: p.c || PINK[(Math.random() * PINK.length) | 0], delay: Math.random() * DELAY, tw: Math.random() * 6 };
       });
       const sparks = Array.from({ length: 60 }, () => ({ a: Math.random() * Math.PI * 2, d: (0.1 + Math.random() * 0.3) * scale, c: PINK[(Math.random() * PINK.length) | 0] }));
-      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks };
+      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks, foto };
     }
 
     function drawRocket(s, age) {
@@ -121,25 +135,12 @@ window.Animacao = {
       ctx.globalAlpha = 1;
     }
 
-    // Foto recortada em coração: aparece, fica e some no mesmo ritmo das outras cenas.
-    function drawFoto(age) {
-      if (!img.complete || !img.naturalWidth) return;
-      const a = age < RISE ? age / RISE : age < SCENE_STEP ? 1 : 1 - (age - SCENE_STEP) / FADE;
-      ctx.save();
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = clamp(a);
-      const { cx, cy, s } = heartPath(ctx);
-      ctx.clip();
-      const bw = s * 34, bh = s * 32, k = Math.max(bw / img.naturalWidth, bh / img.naturalHeight);
-      const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-      ctx.drawImage(img, cx - iw / 2, cy - s * 3 - ih / 2, iw, ih);
-      ctx.restore();
-      ctx.save(); ctx.globalAlpha = clamp(a) * 0.9; ctx.strokeStyle = '#ff8fc7'; ctx.lineWidth = cell * 0.8; heartPath(ctx); ctx.stroke(); ctx.restore();
-    }
+    // Faísca da foto é um quadradinho da cor do pixel (mais leve que círculo e sem buracos entre elas).
+    const pinta = (s, x, y, r, c) => (s.foto ? ((ctx.fillStyle = c), ctx.fillRect(x - fc / 2, y - fc / 2, fc, fc)) : dot(x, y, r, c));
 
     function drawBurst(s, age) {
       const p = (age - RISE) / BURST, e = easeIO(p);
-      for (const q of s.parts) dot(lerp(s.bx, q.tx, e) + q.dx * Math.sin(Math.PI * p), lerp(s.by, q.ty, e) + q.dy * Math.sin(Math.PI * p), cell * 0.5, q.c);
+      for (const q of s.parts) pinta(s, lerp(s.bx, q.tx, e) + q.dx * Math.sin(Math.PI * p), lerp(s.by, q.ty, e) + q.dy * Math.sin(Math.PI * p), cell * 0.5, q.c);
       for (const sp of s.sparks) {
         const r = sp.d * p;
         ctx.globalAlpha = 1 - p; dot(s.bx + Math.cos(sp.a) * r, s.by + Math.sin(sp.a) * r + p * p * cell * 20, cell * 0.4, sp.c);
@@ -148,6 +149,12 @@ window.Animacao = {
     }
 
     function drawHold(s, age) {
+      if (s.foto) { // foto parada e nítida, com o contorno do coração brilhando
+        for (const q of s.parts) pinta(s, q.tx, q.ty, 0, q.c);
+        ctx.globalAlpha = 0.75 + 0.25 * Math.sin(age * 4); ctx.strokeStyle = '#ff8fc7'; ctx.lineWidth = cell * 0.8; heartPath(ctx); ctx.stroke();
+        ctx.globalAlpha = 1;
+        return;
+      }
       ctx.globalAlpha = 0.12;
       for (const q of s.parts) dot(q.tx, q.ty, cell * 1.8, q.c);
       for (const q of s.parts) {
@@ -160,18 +167,19 @@ window.Animacao = {
     function drawFade(s, fa) {
       for (const q of s.parts) {
         const f = clamp((fa - q.delay) / FADE); if (f >= 1) continue;
-        ctx.globalAlpha = 1 - f; dot(q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5, q.c);
+        ctx.globalAlpha = 1 - f; pinta(s, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5, q.c);
       }
       ctx.globalAlpha = 1;
     }
 
     function drawScene(s, age) {
-      if (s.type === 'foto') return drawFoto(age);
       if (s.type === 'fire') return age < RISE ? drawRocket(s, age) : drawFire(s, age - RISE);
-      if (age < RISE) drawRocket(s, age);
-      else if (age < RISE + BURST) drawBurst(s, age);
+      if (age < RISE) return drawRocket(s, age);
+      if (s.foto) ctx.globalCompositeOperation = 'source-over'; // cores reais da foto, sem somar brilho
+      if (age < RISE + BURST) drawBurst(s, age);
       else if (age < SCENE_STEP) drawHold(s, age);
       else drawFade(s, age - SCENE_STEP);
+      ctx.globalCompositeOperation = 'lighter';
     }
 
     function frame(now) {
