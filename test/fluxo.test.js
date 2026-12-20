@@ -1,4 +1,4 @@
-// Teste ponta a ponta da API. Precisa do app rodando com banco e R2 (ou simulador S3):
+// Teste ponta a ponta da API. Precisa do app rodando com o banco:
 //   TEST_URL=http://localhost:3999 DATABASE_URL=... npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,13 +53,13 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
   assert.equal((await b('GET', `/api/montagens/${id}/foto`)).status, 404);
   assert.equal((await b('DELETE', `/api/montagens/${id}`)).status, 404);
   assert.equal((await b('POST', `/api/montagens/${id}/publicar`)).status, 404);
-  assert.equal((await a('GET', `/api/montagens/${id}/foto`)).status, 302);
+  assert.equal((await a('GET', `/api/montagens/${id}/foto`)).status, 200);
 
   // Publicar, acessar sem login, privar de novo.
   const { slug } = (await a('POST', `/api/montagens/${id}/publicar`)).dados;
   const anonimo = cliente();
   assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'] });
-  assert.equal((await anonimo('GET', `/api/p/${slug}/foto`)).status, 302);
+  assert.equal((await anonimo('GET', `/api/p/${slug}/foto`)).status, 200);
   assert.equal((await a('POST', `/api/montagens/${id}/publicar`)).dados.slug, slug);
   assert.equal((await a('POST', `/api/montagens/${id}/privar`)).status, 200);
   assert.equal((await anonimo('GET', `/api/p/${slug}`)).status, 404);

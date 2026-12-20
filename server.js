@@ -4,8 +4,6 @@ import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const env = process.env;
 const VERSAO = 'v' + JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
@@ -16,14 +14,10 @@ const HASH_FALSO = bcrypt.hashSync('nenhuma-senha', 12);
 
 const db = new pg.Pool({ connectionString: env.DATABASE_URL, options: '-c search_path=montagens' });
 
-const r2 = new S3Client({
-  region: 'auto',
-  endpoint: env.R2_ENDPOINT || `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-  forcePathStyle: !!env.R2_ENDPOINT,
-  credentials: { accessKeyId: env.R2_ACCESS_KEY_ID || '', secretAccessKey: env.R2_SECRET_ACCESS_KEY || '' },
-});
-const R2_ORIGEM = env.R2_ENDPOINT ? new URL(env.R2_ENDPOINT).origin : '';
-const linkFoto = (chave) => getSignedUrl(r2, new GetObjectCommand({ Bucket: env.R2_BUCKET, Key: chave }), { expiresIn: 600 });
+// Fotos ficam no próprio Postgres (bytea), como no sistema PCD.
+function enviarFoto(res, foto, cache) {
+  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': cache }).send(foto);
+}
 
 const smtp = env.SMTP_HOST && nodemailer.createTransport({
   host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 465), secure: Number(env.SMTP_PORT || 465) === 465,
@@ -82,7 +76,7 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': `default-src 'self'; img-src 'self' blob: data: https: ${R2_ORIGEM}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`,
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   });
   next();
 });
@@ -168,7 +162,7 @@ app.post('/api/senha/redefinir', limitar, async (req, res) => {
 // ----- montagens (só do dono) -----
 const CAMPOS = 'id, nomes, frases, publica, slug, criado_em';
 const minha = async (req) =>
-  (await db.query(`select ${CAMPOS}, foto_chave from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
+  (await db.query(`select ${CAMPOS} from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
 const RE_UUID = /^[0-9a-f-]{36}$/;
 app.param('id', (req, res, next, id) => (RE_UUID.test(id) ? next() : erro(res, 404, 'Montagem não encontrada.')));
 
@@ -186,29 +180,20 @@ app.post('/api/montagens', exigirLogin, async (req, res) => {
   const foto = m && Buffer.from(m[1], 'base64');
   if (!foto || foto[0] !== 0xff || foto[1] !== 0xd8 || foto.length > 5e6) return erro(res, 400, 'Escolha uma foto válida.');
 
-  const id = crypto.randomUUID();
-  const chave = `fotos/${req.usuario.id}/${id}.jpg`;
-  await r2.send(new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: chave, Body: foto, ContentType: 'image/jpeg' }));
-  try {
-    await db.query('insert into montagens (id, usuario_id, nomes, frases, foto_chave) values ($1, $2, $3, $4, $5)',
-      [id, req.usuario.id, nomes, frases, chave]);
-  } catch (e) {
-    await r2.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: chave })).catch(() => {});
-    throw e;
-  }
-  res.status(201).json({ id });
+  const { rows } = await db.query('insert into montagens (usuario_id, nomes, frases, foto) values ($1, $2, $3, $4) returning id',
+    [req.usuario.id, nomes, frases, foto]);
+  res.status(201).json({ id: rows[0].id });
 });
 
 app.get('/api/montagens/:id', exigirLogin, async (req, res) => {
   const m = await minha(req);
   if (!m) return erro(res, 404, 'Montagem não encontrada.');
-  delete m.foto_chave;
   res.json(m);
 });
 
 app.get('/api/montagens/:id/foto', exigirLogin, async (req, res) => {
-  const m = await minha(req);
-  m ? res.redirect(await linkFoto(m.foto_chave)) : erro(res, 404, 'Montagem não encontrada.');
+  const { rows } = await db.query('select foto from montagens where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+  rows[0] ? enviarFoto(res, rows[0].foto, 'private, max-age=86400') : erro(res, 404, 'Montagem não encontrada.');
 });
 
 app.post('/api/montagens/:id/publicar', exigirLogin, async (req, res) => {
@@ -224,22 +209,19 @@ app.post('/api/montagens/:id/privar', exigirLogin, async (req, res) => {
 });
 
 app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
-  const { rows } = await db.query('delete from montagens where id = $1 and usuario_id = $2 returning foto_chave', [req.params.id, req.usuario.id]);
-  if (!rows[0]) return erro(res, 404, 'Montagem não encontrada.');
-  await r2.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: rows[0].foto_chave }))
-    .catch((e) => console.error('Foto não apagada do R2:', rows[0].foto_chave, e.message));
-  res.json({ ok: true });
+  const { rowCount } = await db.query('delete from montagens where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
 });
 
 // ----- link público -----
-const publica = async (slug) => (await db.query('select nomes, frases, foto_chave from montagens where slug = $1 and publica', [slug])).rows[0];
 app.get('/api/p/:slug', async (req, res) => {
-  const m = await publica(req.params.slug);
-  m ? res.json({ nomes: m.nomes, frases: m.frases }) : erro(res, 404, 'Montagem não encontrada.');
+  const { rows } = await db.query('select nomes, frases from montagens where slug = $1 and publica', [req.params.slug]);
+  rows[0] ? res.json(rows[0]) : erro(res, 404, 'Montagem não encontrada.');
 });
 app.get('/api/p/:slug/foto', async (req, res) => {
-  const m = await publica(req.params.slug);
-  m ? res.redirect(await linkFoto(m.foto_chave)) : erro(res, 404, 'Montagem não encontrada.');
+  const { rows } = await db.query('select foto from montagens where slug = $1 and publica', [req.params.slug]);
+  // no-cache: se o dono deixar privada, a foto para de aparecer na hora.
+  rows[0] ? enviarFoto(res, rows[0].foto, 'no-cache') : erro(res, 404, 'Montagem não encontrada.');
 });
 
 // ----- páginas -----

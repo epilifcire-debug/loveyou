@@ -32,7 +32,7 @@ create table if not exists montagens (
   usuario_id    bigint not null references usuarios(id) on delete cascade,
   nomes         text not null check (length(nomes) between 1 and 60),
   frases        text[] not null default '{}' check (cardinality(frases) <= 3),
-  foto_chave    text not null,              -- chave do objeto no Cloudflare R2
+  foto          bytea not null,             -- JPEG (até 5 MB), guardada no próprio banco
   publica       boolean not null default false,  -- toda montagem nasce privada
   slug          text unique,                -- gerado na primeira publicação
   criado_em     timestamptz not null default now()
