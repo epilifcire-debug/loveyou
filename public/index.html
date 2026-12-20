@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#120612">
+<title>Montagens</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/estilo.css">
+<script src="/versao.js"></script>
+</head>
+<body>
+<main>
+  <div class="marca"><img src="/logo.svg" alt="">Montagens</div>
+
+  <!-- LOGIN -->
+  <section data-tela="login" hidden>
+    <h1>Entrar</h1>
+    <p class="sub">Use seu usuário ou e-mail e sua senha.</p>
+    <form data-form="login">
+      <label for="l-login">Usuário ou e-mail</label>
+      <input id="l-login" name="login" autocomplete="username" required placeholder="ex.: eric ou eric@email.com">
+      <label for="l-senha">Senha</label>
+      <input id="l-senha" name="senha" type="password" autocomplete="current-password" required>
+      <button class="btn">Entrar</button>
+      <div class="msg" role="alert"></div>
+    </form>
+    <a class="link" href="#/cadastro">Criar conta</a>
+    <a class="link" href="#/esqueci">Esqueci a senha</a>
+  </section>
+
+  <!-- CRIAR CONTA -->
+  <section data-tela="cadastro" hidden>
+    <h1>Criar conta</h1>
+    <p class="sub">O e-mail é opcional, mas sem ele não dá para redefinir a senha.</p>
+    <form data-form="cadastro">
+      <label for="c-usuario">Nome de usuário</label>
+      <input id="c-usuario" name="usuario" autocomplete="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9._\-]{3,30}" autocapitalize="none" placeholder="ex.: daniele">
+      <div class="dica">Letras, números, ponto, hífen ou sublinhado.</div>
+      <label for="c-email">E-mail (opcional)</label>
+      <input id="c-email" name="email" type="email" autocomplete="email" placeholder="voce@email.com">
+      <label for="c-senha">Senha</label>
+      <input id="c-senha" name="senha" type="password" autocomplete="new-password" required minlength="8">
+      <div class="dica">Pelo menos 8 caracteres.</div>
+      <label for="c-senha2">Repetir senha</label>
+      <input id="c-senha2" name="senha2" type="password" autocomplete="new-password" required minlength="8">
+      <button class="btn">Criar conta</button>
+      <div class="msg" role="alert"></div>
+    </form>
+    <a class="link" href="#/login">Já tenho conta</a>
+  </section>
+
+  <!-- ESQUECI A SENHA -->
+  <section data-tela="esqueci" hidden>
+    <h1>Esqueci a senha</h1>
+    <p class="sub">Informe seu usuário ou e-mail. Se a conta existir e tiver e-mail, enviamos um link para você criar uma senha nova.</p>
+    <form data-form="esqueci">
+      <label for="e-login">Usuário ou e-mail</label>
+      <input id="e-login" name="login" autocomplete="username" required>
+      <button class="btn">Enviar link</button>
+      <div class="msg" role="alert"></div>
+    </form>
+    <a class="link" href="#/login">Voltar</a>
+  </section>
+
+  <!-- LINK ENVIADO -->
+  <section data-tela="enviado" hidden>
+    <h1>Verifique seu e-mail</h1>
+    <p class="sub">Se a conta existir e tiver e-mail, o link para criar a senha nova chegou no e-mail cadastrado. O link vale por 1 hora. Confira também a caixa de spam.</p>
+    <a class="btn ghost" href="#/login">Voltar ao login</a>
+  </section>
+
+  <!-- NOVA SENHA -->
+  <section data-tela="redefinir" hidden>
+    <h1>Criar nova senha</h1>
+    <p class="sub">Digite a senha nova e repita para confirmar.</p>
+    <form data-form="redefinir">
+      <label for="r-senha">Nova senha</label>
+      <input id="r-senha" name="senha" type="password" autocomplete="new-password" required minlength="8">
+      <label for="r-senha2">Repetir nova senha</label>
+      <input id="r-senha2" name="senha2" type="password" autocomplete="new-password" required minlength="8">
+      <button class="btn">Salvar senha</button>
+      <div class="msg" role="alert"></div>
+    </form>
+  </section>
+
+  <!-- MINHAS MONTAGENS -->
+  <section data-tela="inicio" hidden>
+    <h1>Minhas montagens</h1>
+    <p class="sub">Crie uma, grave a tela para o Instagram e, se quiser, publique o link.</p>
+    <div id="lista"></div>
+  </section>
+
+  <!-- NOVA: 1 FOTO -->
+  <section data-tela="nova" hidden>
+    <div class="steps"><span class="on"></span><span></span><span></span></div>
+    <h1>1. Foto</h1>
+    <p class="sub">Escolha uma foto de vocês. Rostos bem iluminados funcionam melhor.</p>
+    <label class="upload" for="foto"><span id="foto-texto">Toque para escolher a foto do seu aparelho</span><img id="foto-previa" alt="Foto escolhida" hidden>
+      <input id="foto" type="file" accept="image/*"></label>
+    <button class="btn" id="passo1" disabled>Continuar</button>
+    <div class="msg erro" role="alert" id="foto-msg"></div>
+  </section>
+
+  <!-- NOVA: 2 TEXTOS -->
+  <section data-tela="nova2" hidden>
+    <div class="steps"><span class="on"></span><span class="on"></span><span></span></div>
+    <h1>2. Nomes e frases</h1>
+    <p class="sub">Os nomes aparecem depois do coração; as frases vêm em seguida.</p>
+    <form data-form="nova2">
+      <label for="n-nomes">Nomes do casal</label>
+      <input id="n-nomes" name="nomes" required maxlength="60" placeholder="ex.: Daniele & Eric">
+      <label for="n-frases">Frases (uma por linha, até 3)</label>
+      <textarea id="n-frases" name="frases" placeholder="eu te amo&#10;quer casar comigo?"></textarea>
+      <button class="btn">Continuar</button>
+      <div class="msg" role="alert"></div>
+    </form>
+    <a class="link" href="#/nova">Voltar</a>
+  </section>
+
+  <!-- NOVA: 3 PRÉVIA -->
+  <section data-tela="nova3" hidden>
+    <div class="steps"><span class="on"></span><span class="on"></span><span class="on"></span></div>
+    <h1>3. Prévia</h1>
+    <p class="sub">Confira antes de criar. A montagem começa privada: só você vê.</p>
+    <div class="previa"><canvas id="previa"></canvas></div>
+    <button class="btn" id="criar">Criar montagem</button>
+    <div class="msg" role="alert" id="criar-msg"></div>
+    <a class="link" href="#/nova2">Voltar</a>
+  </section>
+
+  <!-- GERENCIAR -->
+  <section data-tela="montagem" hidden>
+    <h1 id="g-nomes"></h1>
+    <p class="sub" id="g-estado"></p>
+    <a class="btn ghost" id="g-ver">Ver montagem em tela cheia</a>
+    <div id="g-publica" hidden>
+      <div class="url" id="g-url"></div>
+      <div class="row">
+        <button class="btn" id="g-copiar">Copiar link</button>
+        <a class="btn ghost" id="g-abrir" target="_blank" rel="noopener">Abrir</a>
+      </div>
+      <button class="btn ghost" id="g-privar">Deixar privada</button>
+    </div>
+    <button class="btn" id="g-publicar" hidden>Publicar link</button>
+    <div class="msg" role="alert" id="g-msg"></div>
+    <div class="tip"><b>Para o Instagram:</b> abra a montagem em tela cheia, grave a tela e poste como vídeo, mesmo com ela privada. Adicione a música pelo próprio Instagram, na hora de postar. Se publicar, o link pode ir na bio ou no story.</div>
+    <button class="btn perigo" id="g-apagar">Apagar montagem</button>
+  </section>
+</main>
+
+<nav class="abas" id="abas" hidden>
+  <a href="#/inicio" data-aba="inicio">Início</a>
+  <a href="#/nova" data-aba="nova">Nova</a>
+  <button type="button" id="sair">Sair</button>
+</nav>
+<footer class="assinatura">by: <a href="https://www.efcsys.com" target="_blank" rel="noopener">efcsys</a><div class="versao"></div></footer>
+
+<script src="/js/pwa.js"></script>
+<script src="/js/animacao.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

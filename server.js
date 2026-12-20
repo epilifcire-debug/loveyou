@@ -1,0 +1,260 @@
+import express from 'express';
+import pg from 'pg';
+import bcrypt from 'bcryptjs';
+import nodemailer from 'nodemailer';
+import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
+const env = process.env;
+const VERSAO = 'v' + JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
+const PUB = new URL('./public/', import.meta.url).pathname;
+const PROD = env.NODE_ENV === 'production';
+const SESSAO_DIAS = 30;
+const HASH_FALSO = bcrypt.hashSync('nenhuma-senha', 12);
+
+const db = new pg.Pool({ connectionString: env.DATABASE_URL, options: '-c search_path=montagens' });
+
+const r2 = new S3Client({
+  region: 'auto',
+  endpoint: env.R2_ENDPOINT || `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  forcePathStyle: !!env.R2_ENDPOINT,
+  credentials: { accessKeyId: env.R2_ACCESS_KEY_ID || '', secretAccessKey: env.R2_SECRET_ACCESS_KEY || '' },
+});
+const R2_ORIGEM = env.R2_ENDPOINT ? new URL(env.R2_ENDPOINT).origin : '';
+const linkFoto = (chave) => getSignedUrl(r2, new GetObjectCommand({ Bucket: env.R2_BUCKET, Key: chave }), { expiresIn: 600 });
+
+const smtp = env.SMTP_HOST && nodemailer.createTransport({
+  host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 465), secure: Number(env.SMTP_PORT || 465) === 465,
+  auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+});
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const token = () => crypto.randomBytes(32).toString('base64url');
+const erro = (res, status, msg) => res.status(status).json({ erro: msg });
+
+// ---------- validação ----------
+const RE_USUARIO = /^[a-z0-9._-]{3,30}$/;
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function validarSenha(senha, senha2) {
+  if (typeof senha !== 'string' || senha.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (Buffer.byteLength(senha) > 72) return 'A senha é longa demais.';
+  if (senha !== senha2) return 'As senhas não são iguais.';
+}
+
+// ---------- limite de tentativas (por IP, em memória) ----------
+// shortcut: contador em memória por instância, trocar por tabela/Redis se houver mais de uma instância.
+const tentativas = new Map();
+function limitar(req, res, next) {
+  const chave = req.ip + req.path, agora = Date.now();
+  const t = tentativas.get(chave);
+  if (!t || t.fim < agora) tentativas.set(chave, { n: 1, fim: agora + 15 * 60e3 });
+  else if (++t.n > 10) return erro(res, 429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+  next();
+}
+
+// ---------- sessão ----------
+async function criarSessao(res, usuarioId) {
+  const t = token();
+  await db.query(`insert into sessoes values ($1, $2, now() + interval '${SESSAO_DIAS} days')`, [sha(t), usuarioId]);
+  res.cookie('sid', t, { httpOnly: true, secure: PROD, sameSite: 'lax', maxAge: SESSAO_DIAS * 864e5, path: '/' });
+}
+async function lerUsuario(req, _res, next) {
+  const t = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+  if (t) {
+    const { rows } = await db.query(
+      `select u.id, u.usuario, u.email, u.papel from sessoes s join usuarios u on u.id = s.usuario_id
+       where s.token_hash = $1 and s.expira_em > now()`, [sha(t)]);
+    req.usuario = rows[0];
+    req.sid = t;
+  }
+  next();
+}
+const exigirLogin = (req, res, next) => (req.usuario ? next() : erro(res, 401, 'Entre na sua conta para continuar.'));
+
+// ---------- app ----------
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': `default-src 'self'; img-src 'self' blob: data: https: ${R2_ORIGEM}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`,
+  });
+  next();
+});
+app.use(express.json({ limit: '8mb' }));
+// CSRF: chamadas que alteram dados precisam do cabeçalho que só o fetch do próprio app envia.
+app.use('/api', (req, res, next) =>
+  req.method === 'GET' || req.get('x-requested-with') === 'fetch' ? next() : erro(res, 403, 'Requisição recusada.'));
+app.use(lerUsuario);
+
+app.get('/health', (_req, res) => res.send('ok'));
+app.get('/versao.js', (_req, res) => res.type('js').set('Cache-Control', 'no-cache').send(`window.APP_VERSAO=${JSON.stringify(VERSAO)};`));
+app.get('/sw.js', (_req, res) =>
+  res.type('js').set('Cache-Control', 'no-cache').send(readFileSync(PUB + 'sw.src.js', 'utf8').replaceAll('__VERSAO__', VERSAO)));
+
+// ----- conta -----
+app.post('/api/cadastro', limitar, async (req, res) => {
+  const usuario = String(req.body.usuario || '').trim().toLowerCase();
+  const email = String(req.body.email || '').trim().toLowerCase() || null;
+  if (!RE_USUARIO.test(usuario)) return erro(res, 400, 'Usuário: 3 a 30 caracteres, só letras minúsculas, números, ponto, hífen ou sublinhado.');
+  if (email && !RE_EMAIL.test(email)) return erro(res, 400, 'E-mail inválido.');
+  const falha = validarSenha(req.body.senha, req.body.senha2);
+  if (falha) return erro(res, 400, falha);
+  try {
+    const { rows } = await db.query('insert into usuarios (usuario, email, senha_hash) values ($1, $2, $3) returning id',
+      [usuario, email, await bcrypt.hash(req.body.senha, 12)]);
+    await criarSessao(res, rows[0].id);
+    res.status(201).json({ ok: true });
+  } catch (e) {
+    if (e.code === '23505') return erro(res, 409, e.constraint?.includes('email') ? 'Este e-mail já está em uso.' : 'Este usuário já existe.');
+    throw e;
+  }
+});
+
+app.post('/api/login', limitar, async (req, res) => {
+  const login = String(req.body.login || '').trim().toLowerCase();
+  const { rows } = await db.query('select id, senha_hash from usuarios where usuario = $1 or email = $1', [login]);
+  const u = rows[0];
+  // Compara mesmo sem conta, para o tempo de resposta não revelar quais usuários existem.
+  const certa = await bcrypt.compare(String(req.body.senha || ''), u?.senha_hash || HASH_FALSO);
+  if (!u?.senha_hash || !certa)
+    return erro(res, 401, 'Usuário, e-mail ou senha incorretos.');
+  await criarSessao(res, u.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/sair', async (req, res) => {
+  if (req.sid) await db.query('delete from sessoes where token_hash = $1', [sha(req.sid)]);
+  res.clearCookie('sid', { path: '/' }).json({ ok: true });
+});
+
+app.get('/api/eu', exigirLogin, (req, res) => res.json({ usuario: req.usuario.usuario, papel: req.usuario.papel }));
+
+app.post('/api/senha/esqueci', limitar, async (req, res) => {
+  const login = String(req.body.login || '').trim().toLowerCase();
+  const { rows } = await db.query('select id, email from usuarios where (usuario = $1 or email = $1) and email is not null', [login]);
+  if (rows[0]) {
+    const t = token();
+    await db.query(`insert into redefinicoes_senha values ($1, $2, now() + interval '1 hour')`, [sha(t), rows[0].id]);
+    const link = `${env.APP_URL}/#/redefinir?token=${t}`;
+    if (!smtp) console.error('SMTP não configurado: link de redefinição não enviado.');
+    else await smtp.sendMail({
+      from: env.SMTP_FROM, to: rows[0].email, subject: 'Montagens: criar senha nova',
+      text: `Para criar uma senha nova, abra o link abaixo (vale por 1 hora):\n\n${link}\n\nSe não foi você, ignore este e-mail.`,
+    }).catch((e) => console.error('Falha ao enviar e-mail de redefinição:', e.message));
+  }
+  // Mesma resposta sempre, para não revelar quais contas existem.
+  res.json({ ok: true });
+});
+
+app.post('/api/senha/redefinir', limitar, async (req, res) => {
+  const falha = validarSenha(req.body.senha, req.body.senha2);
+  if (falha) return erro(res, 400, falha);
+  const hash = await bcrypt.hash(req.body.senha, 12);
+  const { rows } = await db.query(
+    `update redefinicoes_senha set usado_em = now()
+     where token_hash = $1 and usado_em is null and expira_em > now() returning usuario_id`, [sha(String(req.body.token || ''))]);
+  if (!rows[0]) return erro(res, 400, 'Este link expirou ou já foi usado. Peça um link novo.');
+  await db.query('update usuarios set senha_hash = $1 where id = $2', [hash, rows[0].usuario_id]);
+  await db.query('delete from sessoes where usuario_id = $1', [rows[0].usuario_id]);
+  res.json({ ok: true });
+});
+
+// ----- montagens (só do dono) -----
+const CAMPOS = 'id, nomes, frases, publica, slug, criado_em';
+const minha = async (req) =>
+  (await db.query(`select ${CAMPOS}, foto_chave from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
+const RE_UUID = /^[0-9a-f-]{36}$/;
+app.param('id', (req, res, next, id) => (RE_UUID.test(id) ? next() : erro(res, 404, 'Montagem não encontrada.')));
+
+app.get('/api/montagens', exigirLogin, async (req, res) => {
+  const { rows } = await db.query(`select ${CAMPOS} from montagens where usuario_id = $1 order by criado_em desc`, [req.usuario.id]);
+  res.json(rows);
+});
+
+app.post('/api/montagens', exigirLogin, async (req, res) => {
+  const nomes = String(req.body.nomes || '').trim();
+  const frases = (Array.isArray(req.body.frases) ? req.body.frases : []).map((f) => String(f).trim()).filter(Boolean);
+  if (!nomes || nomes.length > 60) return erro(res, 400, 'Informe os nomes do casal (até 60 caracteres).');
+  if (frases.length > 3 || frases.some((f) => f.length > 60)) return erro(res, 400, 'Use até 3 frases, cada uma com até 60 caracteres.');
+  const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(req.body.foto || ''));
+  const foto = m && Buffer.from(m[1], 'base64');
+  if (!foto || foto[0] !== 0xff || foto[1] !== 0xd8 || foto.length > 5e6) return erro(res, 400, 'Escolha uma foto válida.');
+
+  const id = crypto.randomUUID();
+  const chave = `fotos/${req.usuario.id}/${id}.jpg`;
+  await r2.send(new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: chave, Body: foto, ContentType: 'image/jpeg' }));
+  try {
+    await db.query('insert into montagens (id, usuario_id, nomes, frases, foto_chave) values ($1, $2, $3, $4, $5)',
+      [id, req.usuario.id, nomes, frases, chave]);
+  } catch (e) {
+    await r2.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: chave })).catch(() => {});
+    throw e;
+  }
+  res.status(201).json({ id });
+});
+
+app.get('/api/montagens/:id', exigirLogin, async (req, res) => {
+  const m = await minha(req);
+  if (!m) return erro(res, 404, 'Montagem não encontrada.');
+  delete m.foto_chave;
+  res.json(m);
+});
+
+app.get('/api/montagens/:id/foto', exigirLogin, async (req, res) => {
+  const m = await minha(req);
+  m ? res.redirect(await linkFoto(m.foto_chave)) : erro(res, 404, 'Montagem não encontrada.');
+});
+
+app.post('/api/montagens/:id/publicar', exigirLogin, async (req, res) => {
+  const { rows } = await db.query(
+    `update montagens set publica = true, slug = coalesce(slug, $3)
+     where id = $1 and usuario_id = $2 returning slug`, [req.params.id, req.usuario.id, crypto.randomBytes(6).toString('base64url')]);
+  rows[0] ? res.json({ slug: rows[0].slug }) : erro(res, 404, 'Montagem não encontrada.');
+});
+
+app.post('/api/montagens/:id/privar', exigirLogin, async (req, res) => {
+  const { rowCount } = await db.query('update montagens set publica = false where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
+});
+
+app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
+  const { rows } = await db.query('delete from montagens where id = $1 and usuario_id = $2 returning foto_chave', [req.params.id, req.usuario.id]);
+  if (!rows[0]) return erro(res, 404, 'Montagem não encontrada.');
+  await r2.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET, Key: rows[0].foto_chave }))
+    .catch((e) => console.error('Foto não apagada do R2:', rows[0].foto_chave, e.message));
+  res.json({ ok: true });
+});
+
+// ----- link público -----
+const publica = async (slug) => (await db.query('select nomes, frases, foto_chave from montagens where slug = $1 and publica', [slug])).rows[0];
+app.get('/api/p/:slug', async (req, res) => {
+  const m = await publica(req.params.slug);
+  m ? res.json({ nomes: m.nomes, frases: m.frases }) : erro(res, 404, 'Montagem não encontrada.');
+});
+app.get('/api/p/:slug/foto', async (req, res) => {
+  const m = await publica(req.params.slug);
+  m ? res.redirect(await linkFoto(m.foto_chave)) : erro(res, 404, 'Montagem não encontrada.');
+});
+
+// ----- páginas -----
+app.get(['/p/:slug', '/ver/:id'], (_req, res) => res.sendFile(PUB + 'player.html'));
+app.use(express.static(PUB, { index: 'index.html' }));
+app.use('/api', (_req, res) => erro(res, 404, 'Não encontrado.'));
+app.use((_req, res) => res.status(404).sendFile(PUB + '404.html'));
+app.use((err, req, res, _next) => {
+  console.error(err);
+  if (res.headersSent) return;
+  if (err.type === 'entity.too.large') return erro(res, 413, 'A foto é grande demais.');
+  req.path.startsWith('/api') ? erro(res, 500, 'Algo deu errado. Tente de novo.') : res.status(500).sendFile(PUB + 'erro.html');
+});
+
+await db.query(readFileSync(new URL('./db/schema.sql', import.meta.url), 'utf8'));
+await db.query('delete from sessoes where expira_em < now()');
+const porta = Number(env.PORT || 80);
+app.listen(porta, () => console.log(`Montagens ${VERSAO} na porta ${porta}`));

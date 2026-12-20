@@ -1,0 +1,51 @@
+:root{--bg:#120612;--card:#1e0c1e;--borda:#3a1a3a;--pink:#ff4fa3;--soft:#ff8fc7;--light:#ffd1e8;--txt:#fff;--mut:#c49bb5;--erro:#ff8080}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{display:flex;flex-direction:column;min-height:100dvh}
+main{flex:1;width:100%;max-width:440px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 20px 24px}
+.marca{display:flex;align-items:center;gap:8px;color:var(--soft);font-weight:700;letter-spacing:.02em;margin-bottom:18px}
+.marca img{width:28px;height:28px}
+h1{font-size:24px;margin:8px 0 4px}
+p.sub{color:var(--mut);font-size:14px;margin:0 0 18px;line-height:1.45}
+label{display:block;font-size:13px;color:var(--mut);margin:14px 0 4px}
+input,textarea{width:100%;background:var(--card);border:1px solid var(--borda);color:#fff;border-radius:12px;padding:12px;font:inherit;font-size:16px;outline:none}
+textarea{resize:vertical;min-height:96px}
+input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--soft);outline-offset:2px}
+.dica{font-size:12px;color:var(--mut);margin-top:4px}
+.btn{display:block;width:100%;margin-top:16px;background:linear-gradient(135deg,var(--pink),#ff2d8a);color:#fff;border:0;border-radius:14px;padding:14px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;transition:transform .15s,opacity .15s}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.ghost{background:transparent;border:1px solid #5a2a5a;color:var(--soft)}
+.btn.perigo{background:transparent;border:1px solid #6a2a3a;color:var(--erro)}
+.link{display:block;text-align:center;margin-top:14px;color:var(--soft);font-size:14px}
+.msg{margin-top:12px;font-size:14px;line-height:1.4;min-height:1em}
+.msg.erro{color:var(--erro)}
+.msg.ok{color:var(--light)}
+.card{background:var(--card);border:1px solid var(--borda);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 4px;font-size:16px;overflow-wrap:anywhere}
+.card small{color:var(--mut)}
+.tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;background:#3a0f2e;color:var(--light);margin-top:6px}
+.tag.off{background:#2a2a2a;color:#bbb}
+.row{display:flex;gap:8px;margin-top:10px}
+.row .btn{margin-top:0;padding:11px;font-size:14px}
+.steps{display:flex;gap:6px;margin-bottom:14px}
+.steps span{flex:1;height:4px;border-radius:4px;background:var(--borda)}
+.steps span.on{background:var(--pink)}
+.upload{display:block;border:2px dashed #5a2a5a;border-radius:16px;padding:26px;text-align:center;color:var(--mut);font-size:14px;cursor:pointer}
+.upload img{display:block;max-width:100%;max-height:260px;margin:0 auto;border-radius:12px}
+.upload input{position:absolute;opacity:0;width:1px;height:1px}
+.previa{position:relative;height:420px;border-radius:18px;overflow:hidden;border:1px solid #4a1d4a;background:var(--bg)}
+.previa canvas{width:100%;height:100%;display:block}
+.url{background:#000;border:1px dashed var(--soft);border-radius:12px;padding:12px;font-size:14px;word-break:break-all;color:var(--soft);margin-top:8px}
+.tip{background:var(--card);border-left:3px solid var(--pink);padding:12px;border-radius:10px;font-size:14px;color:var(--light);margin-top:14px;line-height:1.5}
+.vazio{text-align:center;color:var(--mut);padding:30px 10px}
+nav.abas{position:sticky;bottom:0;display:flex;background:#0a030a;border-top:1px solid var(--borda);padding-bottom:env(safe-area-inset-bottom)}
+nav.abas a,nav.abas button{flex:1;background:none;border:0;color:var(--mut);padding:14px 0;font:inherit;font-size:13px;text-align:center;text-decoration:none;cursor:pointer}
+nav.abas .on{color:var(--pink)}
+footer.assinatura{text-align:center;color:var(--soft);font-size:12px;opacity:.75;padding:10px 0 14px}
+footer.assinatura a{color:inherit}
+footer.assinatura .versao{font-size:11px;margin-top:2px}
+.centro{text-align:center;padding-top:12vh}
+.centro .simbolo{width:72px;height:72px;margin-bottom:10px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

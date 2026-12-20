@@ -1,0 +1,94 @@
+// Teste ponta a ponta da API. Precisa do app rodando com banco e R2 (ou simulador S3):
+//   TEST_URL=http://localhost:3999 DATABASE_URL=... npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import pg from 'pg';
+
+const BASE = process.env.TEST_URL;
+const FOTO = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 0xff, 0xd9]).toString('base64');
+
+function cliente() {
+  let cookie = '';
+  return async (metodo, caminho, corpo, extra = {}) => {
+    const r = await fetch(BASE + caminho, {
+      method: metodo, redirect: 'manual',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', cookie, ...extra },
+      body: corpo && JSON.stringify(corpo),
+    });
+    const sc = r.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    return { status: r.status, dados: await r.json().catch(() => null), local: r.headers.get('location') };
+  };
+}
+
+test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
+  const sufixo = crypto.randomBytes(3).toString('hex');
+  const a = cliente(), b = cliente();
+
+  // CSRF: sem o cabeçalho do app, recusa.
+  assert.equal((await a('POST', '/api/login', { login: 'x', senha: 'y' }, { 'X-Requested-With': '' })).status, 403);
+
+  // Cadastro: senhas diferentes, depois ok; usuário repetido.
+  assert.equal((await a('POST', '/api/cadastro', { usuario: 'ana' + sufixo, senha: '12345678', senha2: '12345679' })).status, 400);
+  assert.equal((await a('POST', '/api/cadastro', { usuario: 'Ana' + sufixo, email: `ana${sufixo}@x.com`, senha: '12345678', senha2: '12345678' })).status, 201);
+  assert.equal((await b('POST', '/api/cadastro', { usuario: 'ana' + sufixo, senha: '12345678', senha2: '12345678' })).status, 409);
+  assert.equal((await b('POST', '/api/cadastro', { usuario: 'bia' + sufixo, senha: '12345678', senha2: '12345678' })).status, 201);
+  assert.equal((await a('GET', '/api/eu')).dados.usuario, 'ana' + sufixo);
+
+  // Login por e-mail e senha errada.
+  const a2 = cliente();
+  assert.equal((await a2('POST', '/api/login', { login: `ANA${sufixo}@x.com`, senha: 'errada00' })).status, 401);
+  assert.equal((await a2('POST', '/api/login', { login: `ana${sufixo}@x.com`, senha: '12345678' })).status, 200);
+
+  // Montagem nasce privada e só o dono vê.
+  const criada = await a('POST', '/api/montagens', { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], foto: FOTO });
+  assert.equal(criada.status, 201);
+  const id = criada.dados.id;
+  const lista = (await a('GET', '/api/montagens')).dados;
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].publica, false);
+  assert.equal((await b('GET', '/api/montagens')).dados.length, 0);
+  assert.equal((await b('GET', `/api/montagens/${id}`)).status, 404);
+  assert.equal((await b('GET', `/api/montagens/${id}/foto`)).status, 404);
+  assert.equal((await b('DELETE', `/api/montagens/${id}`)).status, 404);
+  assert.equal((await b('POST', `/api/montagens/${id}/publicar`)).status, 404);
+  assert.equal((await a('GET', `/api/montagens/${id}/foto`)).status, 302);
+
+  // Publicar, acessar sem login, privar de novo.
+  const { slug } = (await a('POST', `/api/montagens/${id}/publicar`)).dados;
+  const anonimo = cliente();
+  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'] });
+  assert.equal((await anonimo('GET', `/api/p/${slug}/foto`)).status, 302);
+  assert.equal((await a('POST', `/api/montagens/${id}/publicar`)).dados.slug, slug);
+  assert.equal((await a('POST', `/api/montagens/${id}/privar`)).status, 200);
+  assert.equal((await anonimo('GET', `/api/p/${slug}`)).status, 404);
+  assert.equal((await fetch(`${BASE}/p/${slug}`)).status, 200); // página carrega e mostra 404 pelo próprio player
+
+  // Apagar.
+  assert.equal((await a('DELETE', `/api/montagens/${id}`)).status, 200);
+  assert.equal((await a('GET', '/api/montagens')).dados.length, 0);
+
+  // Redefinir senha: token gravado no banco (o e-mail não é testado aqui).
+  assert.equal((await anonimo('POST', '/api/senha/esqueci', { login: 'ana' + sufixo })).status, 200);
+  assert.equal((await anonimo('POST', '/api/senha/esqueci', { login: 'ninguem' + sufixo })).status, 200);
+  if (process.env.DATABASE_URL) {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c search_path=montagens' });
+    await db.connect();
+    const t = 'token-de-teste-' + sufixo;
+    await db.query(`insert into redefinicoes_senha select $1, id, now() + interval '1 hour' from usuarios where usuario = $2`,
+      [crypto.createHash('sha256').update(t).digest('hex'), 'ana' + sufixo]);
+    const admin = (await db.query(`select papel from usuarios where usuario = 'eric'`)).rows[0];
+    await db.end();
+    assert.equal(admin.papel, 'admin_master');
+    assert.equal((await anonimo('POST', '/api/senha/redefinir', { token: t, senha: 'novasenha1', senha2: 'novasenha2' })).status, 400);
+    assert.equal((await anonimo('POST', '/api/senha/redefinir', { token: t, senha: 'novasenha1', senha2: 'novasenha1' })).status, 200);
+    assert.equal((await anonimo('POST', '/api/senha/redefinir', { token: t, senha: 'novasenha1', senha2: 'novasenha1' })).status, 400);
+    assert.equal((await a('GET', '/api/eu')).status, 401); // sessões antigas encerradas
+    assert.equal((await a('POST', '/api/login', { login: 'ana' + sufixo, senha: 'novasenha1' })).status, 200);
+  }
+
+  // Páginas de erro.
+  assert.equal((await fetch(`${BASE}/nao-existe`)).status, 404);
+  assert.equal((await anonimo('GET', '/api/nao-existe')).status, 404);
+});
