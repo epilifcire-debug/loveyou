@@ -13,8 +13,8 @@ function cliente() {
   return async (metodo, caminho, corpo, extra = {}) => {
     const r = await fetch(BASE + caminho, {
       method: metodo, redirect: 'manual',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', cookie, ...extra },
-      body: corpo && JSON.stringify(corpo),
+      headers: { 'Content-Type': Buffer.isBuffer(corpo) ? 'audio/mpeg' : 'application/json', 'X-Requested-With': 'fetch', cookie, ...extra },
+      body: Buffer.isBuffer(corpo) ? corpo : corpo && JSON.stringify(corpo),
     });
     const sc = r.headers.get('set-cookie');
     if (sc) cookie = sc.split(';')[0];
@@ -60,10 +60,23 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
   assert.equal((await a('GET', `/api/montagens/${id}/foto/2`)).status, 200);
   assert.equal((await a('GET', `/api/montagens/${id}/foto/3`)).status, 404);
 
+  // Música MP3 opcional.
+  const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]);
+  assert.equal((await a('PUT', `/api/montagens/${id}/musica`, Buffer.from('não é mp3'))).status, 400);
+  assert.equal((await b('PUT', `/api/montagens/${id}/musica`, MP3)).status, 404);
+  assert.equal((await a('GET', `/api/montagens/${id}/musica`)).status, 404);
+  assert.equal((await a('PUT', `/api/montagens/${id}/musica`, MP3)).status, 200);
+  assert.equal((await a('GET', `/api/montagens/${id}`)).dados.tem_musica, true);
+  assert.equal((await b('GET', `/api/montagens/${id}/musica`)).status, 404);
+
   // Publicar, acessar sem login, privar de novo.
   const { slug } = (await a('POST', `/api/montagens/${id}/publicar`)).dados;
   const anonimo = cliente();
-  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], total_fotos: 2 });
+  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], total_fotos: 2, tem_musica: true });
+  const somPublico = await fetch(`${BASE}/api/p/${slug}/musica`);
+  assert.equal(somPublico.status, 200);
+  assert.equal(somPublico.headers.get('content-type'), 'audio/mpeg');
+  assert.equal((await somPublico.arrayBuffer()).byteLength, MP3.length);
   assert.equal((await anonimo('GET', `/api/p/${slug}/foto/1`)).status, 200);
   assert.equal((await a('POST', `/api/montagens/${id}/publicar`)).dados.slug, slug);
   assert.equal((await a('POST', `/api/montagens/${id}/privar`)).status, 200);
@@ -71,6 +84,8 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
   assert.equal((await fetch(`${BASE}/p/${slug}`)).status, 200); // página carrega e mostra 404 pelo próprio player
 
   // Apagar.
+  assert.equal((await a('DELETE', `/api/montagens/${id}/musica`)).status, 200);
+  assert.equal((await anonimo('GET', `/api/p/${slug}/musica`)).status, 404);
   assert.equal((await a('DELETE', `/api/montagens/${id}`)).status, 200);
   assert.equal((await a('GET', '/api/montagens')).dados.length, 0);
 

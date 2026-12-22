@@ -11,7 +11,16 @@ document.querySelector('.versao').textContent = window.APP_VERSAO || '';
     if (!r.ok) throw 0;
     const m = await r.json();
     document.title = m.nomes + ' · loveyou';
-    Animacao.iniciar(document.getElementById('c'), { nomes: m.nomes, frases: m.frases, fotos: Array.from({ length: m.total_fotos }, (_, i) => `${base}/foto/${i + 1}`) });
+    const iniciar = () => Animacao.iniciar(document.getElementById('c'), { nomes: m.nomes, frases: m.frases, fotos: Array.from({ length: m.total_fotos }, (_, i) => `${base}/foto/${i + 1}`) });
+    if (!m.tem_musica) return iniciar();
+    // O navegador só deixa tocar som depois de um toque: a música e a animação começam juntas no toque.
+    const r2 = await fetch(base + '/musica');
+    if (!r2.ok) return iniciar();
+    const som = Object.assign(new Audio(URL.createObjectURL(await r2.blob())), { loop: true });
+    const botao = document.getElementById('comecar');
+    botao.hidden = false;
+    botao.focus();
+    botao.addEventListener('click', () => { botao.hidden = true; som.play().catch(() => {}); iniciar(); }, { once: true });
   } catch {
     const msg = document.getElementById('msg');
     msg.textContent = 'Não foi possível carregar a montagem. Verifique a conexão e tente de novo.';

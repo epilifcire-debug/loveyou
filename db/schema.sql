@@ -33,6 +33,7 @@ create table if not exists montagens (
   nomes         text not null check (length(nomes) between 1 and 60),
   frases        text[] not null default '{}' check (cardinality(frases) <= 3),
   fotos         bytea[] not null check (cardinality(fotos) between 1 and 5),  -- JPEGs no próprio banco, na ordem da animação
+  musica        bytea,                      -- MP3 opcional (até 15 MB)
   publica       boolean not null default false,  -- toda montagem nasce privada
   slug          text unique,                -- gerado na primeira publicação
   criado_em     timestamptz not null default now()
@@ -47,6 +48,7 @@ do $$ begin
       drop column foto;
   end if;
 end $$;
+alter table montagens add column if not exists musica bytea;
 create index if not exists montagens_usuario_idx on montagens(usuario_id, criado_em desc);
 
 -- Administrador Master (primeiro admin). Sem senha: defina pelo "Esqueci a senha"

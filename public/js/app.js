@@ -3,14 +3,17 @@ const $ = (s) => document.querySelector(s);
 const PUBLICAS = ['login', 'cadastro', 'esqueci', 'enviado', 'redefinir'];
 const ABA = { inicio: 'inicio', montagem: 'inicio', nova: 'nova', nova2: 'nova', nova3: 'nova' };
 let eu = null;
-const rascunho = { fotos: [], nomes: '', frases: [] }; // fotos: data URLs JPEG já reduzidas, até 5
+const rascunho = { fotos: [], nomes: '', frases: [], musica: null }; // fotos: data URLs JPEG já reduzidas, até 5; musica: File MP3
 let pararPrevia = null;
+const somPrevia = new Audio();
+somPrevia.loop = true;
 
 async function api(caminho, opcoes = {}) {
   const r = await fetch('/api' + caminho, {
     ...opcoes,
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: opcoes.body && JSON.stringify(opcoes.body),
+    // Blob (a música) vai cru; o resto, em JSON.
+    headers: { 'Content-Type': opcoes.body instanceof Blob ? 'audio/mpeg' : 'application/json', 'X-Requested-With': 'fetch' },
+    body: opcoes.body instanceof Blob ? opcoes.body : opcoes.body && JSON.stringify(opcoes.body),
   });
   const dados = await r.json().catch(() => ({}));
   if (r.status === 401 && !PUBLICAS.includes(telaAtual())) { eu = null; location.hash = '#/login'; }
@@ -32,7 +35,7 @@ async function rota() {
   if (tela === 'nova2' && !rascunho.fotos.length) return (location.hash = '#/nova');
   if (tela === 'nova3' && !rascunho.nomes) return (location.hash = '#/nova2');
 
-  pararPrevia?.(); pararPrevia = null;
+  pararPrevia?.(); pararPrevia = null; somPrevia.pause();
   document.querySelectorAll('[data-tela]').forEach((s) => (s.hidden = s.dataset.tela !== tela));
   document.querySelectorAll('[data-tela] .msg').forEach((m) => { if (!m.closest(`[data-tela="${tela}"]`)) m.textContent = ''; });
   $('#abas').hidden = PUBLICAS.includes(tela);
@@ -40,7 +43,10 @@ async function rota() {
   window.scrollTo(0, 0);
 
   if (tela === 'inicio') carregarLista();
-  if (tela === 'nova3') pararPrevia = Animacao.iniciar($('#previa'), { nomes: rascunho.nomes, frases: rascunho.frases, fotos: rascunho.fotos });
+  if (tela === 'nova3') {
+    pararPrevia = iniciarPrevia();
+    $('#previa-musica').hidden = !rascunho.musica;
+  }
   if (tela === 'montagem') carregarMontagem(id);
 }
 
@@ -69,6 +75,7 @@ aoEnviar('redefinir', async (d, msg, f) => {
   setTimeout(() => (location.hash = '#/login'), 1500);
 });
 aoEnviar('nova2', async (d) => {
+  rascunho.musica = validarMusica($('#musica').files[0]);
   rascunho.nomes = d.nomes.trim();
   rascunho.frases = d.frases.split('\n').map((s) => s.trim()).filter(Boolean);
   if (rascunho.frases.length > 3) throw new Error('Use no máximo 3 frases.');
@@ -109,14 +116,38 @@ $('#foto').addEventListener('change', async (e) => {
 });
 $('#passo1').addEventListener('click', () => (location.hash = '#/nova2'));
 
+// ----- passo 2/3: música -----
+const MUSICA_MAX = 15e6;
+function validarMusica(arq) {
+  if (!arq) return null;
+  if (arq.size > MUSICA_MAX) throw new Error('A música passa de 15 MB. Escolha um MP3 menor.');
+  if (!/\.mp3$/i.test(arq.name) && arq.type !== 'audio/mpeg') throw new Error('A música precisa ser um arquivo MP3.');
+  return arq;
+}
+const iniciarPrevia = () => Animacao.iniciar($('#previa'), { nomes: rascunho.nomes, frases: rascunho.frases, fotos: rascunho.fotos });
+$('#previa-musica').addEventListener('click', () => {
+  pararPrevia?.(); pararPrevia = iniciarPrevia();
+  if (somPrevia.dataset.arq !== rascunho.musica.name + rascunho.musica.size) {
+    URL.revokeObjectURL(somPrevia.src);
+    somPrevia.src = URL.createObjectURL(rascunho.musica);
+    somPrevia.dataset.arq = rascunho.musica.name + rascunho.musica.size;
+  }
+  somPrevia.currentTime = 0;
+  somPrevia.play().catch(() => aviso($('#criar-msg'), 'Não foi possível tocar esta música no seu aparelho.'));
+});
+
 $('#criar').addEventListener('click', async (e) => {
   e.target.disabled = true;
   try {
-    const { id } = await api('/montagens', { method: 'POST', body: rascunho });
-    Object.assign(rascunho, { fotos: [], nomes: '', frases: [] });
+    const { id } = await api('/montagens', { method: 'POST', body: { nomes: rascunho.nomes, frases: rascunho.frases, fotos: rascunho.fotos } });
+    const musica = rascunho.musica;
+    Object.assign(rascunho, { fotos: [], nomes: '', frases: [], musica: null });
     $('[data-form="nova2"]').reset();
     mostrarFotos();
+    let falhaMusica = null;
+    if (musica) await api(`/montagens/${id}/musica`, { method: 'PUT', body: musica }).catch((err) => (falhaMusica = err.message));
     location.hash = '#/montagem/' + id;
+    if (falhaMusica) setTimeout(() => aviso($('#g-msg'), 'A montagem foi criada, mas a música não foi enviada: ' + falhaMusica + ' Tente de novo em "Música".'), 600);
   } catch (err) { aviso($('#criar-msg'), err.message); } finally { e.target.disabled = false; }
 });
 
@@ -157,6 +188,9 @@ async function carregarMontagem(id) {
   $('#g-publica').hidden = !atual.publica;
   $('#g-publicar').hidden = atual.publica;
   if (atual.publica) { $('#g-url').textContent = url; $('#g-abrir').href = url; }
+  $('#g-musica-estado').textContent = atual.tem_musica ? 'Esta montagem tem música.' : 'Sem música.';
+  $('#g-musica-texto').textContent = atual.tem_musica ? 'Trocar música (MP3)' : 'Adicionar música (MP3)';
+  $('#g-musica-remover').hidden = !atual.tem_musica;
 }
 async function acaoMontagem(btn, fn) {
   btn.disabled = true;
@@ -172,6 +206,20 @@ $('#g-copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#g-url').textContent); aviso($('#g-msg'), 'Link copiado.', 'ok'); }
   catch { aviso($('#g-msg'), 'Não deu para copiar automaticamente. Selecione o link e copie.'); }
 });
+$('#g-musica').addEventListener('change', (e) => {
+  const arq = e.target.files[0];
+  e.target.value = '';
+  if (!arq) return;
+  aviso($('#g-msg'), 'Enviando música…', 'ok');
+  acaoMontagem($('#g-musica-remover'), async () => {
+    await api(`/montagens/${atual.id}/musica`, { method: 'PUT', body: validarMusica(arq) });
+    await carregarMontagem(atual.id);
+    aviso($('#g-msg'), 'Música salva.', 'ok');
+  });
+});
+$('#g-musica-remover').addEventListener('click', (e) => acaoMontagem(e.target, async () => {
+  await api(`/montagens/${atual.id}/musica`, { method: 'DELETE' }); await carregarMontagem(atual.id);
+}));
 $('#g-apagar').addEventListener('click', (e) => {
   if (!confirm(`Apagar a montagem "${atual.nomes}"? Isso não pode ser desfeito.`)) return;
   acaoMontagem(e.target, async () => { await api('/montagens/' + atual.id, { method: 'DELETE' }); location.hash = '#/inicio'; });

@@ -115,6 +115,9 @@
       <input id="n-nomes" name="nomes" required maxlength="60" placeholder="ex.: Daniele & Eric">
       <label for="n-frases">Frases (uma por linha, até 3)</label>
       <textarea id="n-frases" name="frases" placeholder="eu te amo&#10;quer casar comigo?"></textarea>
+      <label for="musica">Música (opcional, MP3 até 15 MB)</label>
+      <input id="musica" type="file" accept="audio/mpeg,.mp3">
+      <div class="dica">Toca junto com a animação, repetindo até o fim.</div>
       <button class="btn">Continuar</button>
       <div class="msg" role="alert"></div>
     </form>
@@ -127,6 +130,7 @@
     <h1>3. Prévia</h1>
     <p class="sub">Confira antes de criar. A montagem começa privada: só você vê.</p>
     <div class="previa"><canvas id="previa"></canvas></div>
+    <button class="btn ghost" id="previa-musica" hidden>▶ Recomeçar com a música</button>
     <button class="btn" id="criar">Criar montagem</button>
     <div class="msg" role="alert" id="criar-msg"></div>
     <a class="link" href="#/nova2">Voltar</a>
@@ -147,7 +151,12 @@
     </div>
     <button class="btn" id="g-publicar" hidden>Publicar link</button>
     <div class="msg" role="alert" id="g-msg"></div>
-    <div class="tip"><b>Para o Instagram:</b> abra a montagem em tela cheia, grave a tela e poste como vídeo, mesmo com ela privada. Adicione a música pelo próprio Instagram, na hora de postar. Se publicar, o link pode ir na bio ou no story.</div>
+    <h2>Música</h2>
+    <p class="sub" id="g-musica-estado"></p>
+    <label class="btn ghost" for="g-musica"><span id="g-musica-texto">Adicionar música (MP3)</span>
+      <input id="g-musica" type="file" accept="audio/mpeg,.mp3" hidden></label>
+    <button class="btn perigo" id="g-musica-remover" hidden>Remover música</button>
+    <div class="tip"><b>Para o Instagram:</b> abra a montagem em tela cheia e grave a tela. Com música, toque em "Toque para começar" depois de iniciar a gravação; o som do celular entra no vídeo. Se preferir, poste sem música e adicione pelo próprio Instagram. Se publicar, o link pode ir na bio ou no story.</div>
     <button class="btn perigo" id="g-apagar">Apagar montagem</button>
   </section>
 </main>

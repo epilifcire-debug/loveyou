@@ -6,6 +6,7 @@ main{flex:1;width:100%;max-width:440px;margin:0 auto;padding:max(28px,env(safe-a
 .marca{display:flex;align-items:center;gap:8px;color:var(--soft);font-weight:700;letter-spacing:.02em;margin-bottom:18px}
 .marca img{width:28px;height:28px}
 h1{font-size:24px;margin:8px 0 4px}
+h2{font-size:17px;margin:24px 0 4px;color:var(--light)}
 p.sub{color:var(--mut);font-size:14px;margin:0 0 18px;line-height:1.45}
 label{display:block;font-size:13px;color:var(--mut);margin:14px 0 4px}
 input,textarea{width:100%;background:var(--card);border:1px solid var(--borda);color:#fff;border-radius:12px;padding:12px;font:inherit;font-size:16px;outline:none}
@@ -17,6 +18,7 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
 .btn:disabled{opacity:.55;cursor:wait}
 .btn.ghost{background:transparent;border:1px solid #5a2a5a;color:var(--soft)}
 .btn.perigo{background:transparent;border:1px solid #6a2a3a;color:var(--erro)}
+.btn input[type=file]{display:none}
 .link{display:block;text-align:center;margin-top:14px;color:var(--soft);font-size:14px}
 .msg{margin-top:12px;font-size:14px;line-height:1.4;min-height:1em}
 .msg.erro{color:var(--erro)}

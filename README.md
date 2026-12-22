@@ -1,6 +1,6 @@
 # loveyou
 
-Web app (PWA) para criar montagens: fogos que viram coração, de 1 a 5 fotos do casal formadas pelas faíscas, os nomes e frases. Toda montagem nasce privada; o dono pode publicar um link, deixar privada de novo ou apagar.
+Web app (PWA) para criar montagens: fogos que viram coração, de 1 a 5 fotos do casal formadas pelas faíscas, os nomes, frases e uma música MP3 opcional (toca depois de um toque na tela, regra dos navegadores). Toda montagem nasce privada; o dono pode publicar um link, deixar privada de novo ou apagar.
 
 - **Servidor:** Node 26 + Express (`server.js`), que serve a API e as telas (`public/`).
 - **Banco:** Postgres `efcsys` no Shard Cloud. O app cria e atualiza o schema `loveyou` sozinho ao iniciar (`db/schema.sql`).

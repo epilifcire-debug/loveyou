@@ -77,7 +77,7 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   });
   next();
 });
@@ -161,7 +161,7 @@ app.post('/api/senha/redefinir', limitar, async (req, res) => {
 });
 
 // ----- montagens (só do dono) -----
-const CAMPOS = 'id, nomes, frases, cardinality(fotos) as total_fotos, publica, slug, criado_em';
+const CAMPOS = 'id, nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica, publica, slug, criado_em';
 const minha = async (req) =>
   (await db.query(`select ${CAMPOS} from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
 const RE_UUID = /^[0-9a-f-]{36}$/;
@@ -216,6 +216,24 @@ app.post('/api/montagens/:id/privar', exigirLogin, async (req, res) => {
   rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
 });
 
+// Música opcional (MP3), enviada crua no corpo depois de criar a montagem.
+const ehMp3 = (b) => b.length > 3 && (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0));
+app.put('/api/montagens/:id/musica', exigirLogin, express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !ehMp3(req.body)) return erro(res, 400, 'Escolha um arquivo de música MP3.');
+  const { rowCount } = await db.query('update montagens set musica = $3 where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id, req.body]);
+  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
+});
+app.delete('/api/montagens/:id/musica', exigirLogin, async (req, res) => {
+  const { rowCount } = await db.query('update montagens set musica = null where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
+});
+const enviarMusica = (res, musica, cache) =>
+  musica ? res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': cache }).send(musica) : erro(res, 404, 'Sem música.');
+app.get('/api/montagens/:id/musica', exigirLogin, async (req, res) => {
+  const { rows } = await db.query('select musica from montagens where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
+  enviarMusica(res, rows[0]?.musica, 'private, max-age=86400');
+});
+
 app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
   const { rowCount } = await db.query('delete from montagens where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
   rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
@@ -223,8 +241,12 @@ app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
 
 // ----- link público -----
 app.get('/api/p/:slug', async (req, res) => {
-  const { rows } = await db.query('select nomes, frases, cardinality(fotos) as total_fotos from montagens where slug = $1 and publica', [req.params.slug]);
+  const { rows } = await db.query('select nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica from montagens where slug = $1 and publica', [req.params.slug]);
   rows[0] ? res.json(rows[0]) : erro(res, 404, 'Montagem não encontrada.');
+});
+app.get('/api/p/:slug/musica', async (req, res) => {
+  const { rows } = await db.query('select musica from montagens where slug = $1 and publica', [req.params.slug]);
+  enviarMusica(res, rows[0]?.musica, 'no-cache');
 });
 app.get('/api/p/:slug/foto/:n', async (req, res) => {
   const { rows } = await db.query('select fotos[$2::int] as foto from montagens where slug = $1 and publica', [req.params.slug, Number(req.params.n) || 0]);
@@ -240,7 +262,7 @@ app.use((_req, res) => res.status(404).sendFile(PUB + '404.html'));
 app.use((err, req, res, _next) => {
   console.error(err);
   if (res.headersSent) return;
-  if (err.type === 'entity.too.large') return erro(res, 413, 'As fotos são grandes demais.');
+  if (err.type === 'entity.too.large') return erro(res, 413, 'O arquivo é grande demais (fotos até 3 MB cada, música até 15 MB).');
   req.path.startsWith('/api') ? erro(res, 500, 'Algo deu errado. Tente de novo.') : res.status(500).sendFile(PUB + 'erro.html');
 });
 
