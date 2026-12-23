@@ -9,8 +9,10 @@ window.Animacao = {
     const ROSAS = ['#b3125f', '#e0217a', '#ff4fa3', '#ff8fc7', '#ffd1e8']; // do escuro ao claro: volume do coração
     const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches; // sem clarão nem batida
     const ESTICA = 1.5; // quanto o coração pode ficar mais alto que o normal em tela alta
-    const SHOW = 3.0, RISE = 1.6, BURST = 2.0, FADE = 1.0, DELAY = 0.4;
-    const SCENE_STEP = RISE + BURST + SHOW, LIFE = SCENE_STEP + FADE + DELAY, FIRE_LIFE = 2.8;
+    // Ritmo, em segundos: parado na tela, subida, fogos virando imagem ou texto, e o apagar (FADE + DELAY não passa de RISE).
+    const SHOW = 3.2, RISE = 2.0, BURST = 3.4, FADE = 1.5, DELAY = 0.5;
+    const SCENE_STEP = RISE + BURST + SHOW, LIFE = SCENE_STEP + FADE + DELAY, FIRE_LIFE = 3.2;
+    const FIRE_STEP = RISE + 1.25 + FIRE_LIFE * 0.75; // a abertura passa a vez antes de a tela ficar vazia
 
     // Frase longa vira duas linhas, quebrando no espaço mais perto do meio.
     const linhas = (f) => {
@@ -338,7 +340,7 @@ window.Animacao = {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#120612'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
-      while (nextSpawn <= t) { const s = makeScene(idx, nextSpawn); if (s) scenes.push(s); idx++; nextSpawn += SCENE_STEP; }
+      while (nextSpawn <= t) { const s = makeScene(idx, nextSpawn); if (s) scenes.push(s); idx++; nextSpawn += s?.type === 'fire' ? FIRE_STEP : SCENE_STEP; }
       scenes = scenes.filter((s) => t - s.start < LIFE);
       for (const s of scenes) drawScene(s, t - s.start);
       raf = requestAnimationFrame(frame);
