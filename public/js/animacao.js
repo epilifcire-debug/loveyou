@@ -6,6 +6,7 @@ window.Animacao = {
     const ctx = cv.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 3); // até 3x para a foto ficar nítida no iPhone
     const PINK = ['#ff4fa3', '#ff8fc7', '#ffd1e8', '#ffffff', '#ff2d8a'];
+    const BASE_TEXTO = 0.8; // quanto da letra inteira (rosa) aparece por baixo das faíscas do texto
     const ESTICA = 1.5; // quanto o coração pode ficar mais alto que o normal em tela alta
     const SHOW = 3.0, RISE = 1.6, BURST = 2.0, FADE = 1.0, DELAY = 0.4;
     const SCENE_STEP = RISE + BURST + SHOW, LIFE = SCENE_STEP + FADE + DELAY, FIRE_LIFE = 2.8;
@@ -106,19 +107,15 @@ window.Animacao = {
       o.drawImage(tmp, 0, 0);
     };
 
-    // nitido: o texto inteiro, branco com brilho rosa em volta, para ler bem depois que as faíscas param.
-    const drawText = (item, nitido = false) => (o) => {
-      o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    // base: a letra inteira em rosa, com brilho em volta, que fica por baixo das faíscas para dar leitura.
+    const drawText = (item, base = false) => (o) => {
+      o.fillStyle = base ? '#c2306f' : '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
       let fs = H * item.size; o.font = `bold ${fs}px "Arial Black",Arial,sans-serif`;
       const widest = Math.max(...item.lines.map((l) => o.measureText(l).width));
       const maxW = W * 0.9; if (widest > maxW) fs *= maxW / widest;
       o.font = `bold ${fs}px "Arial Black",Arial,sans-serif`;
       const lh = fs * 1.25, y0 = H * 0.45 - (item.lines.length * lh) / 2 + lh / 2;
-      if (nitido) {
-        o.shadowColor = '#ff2d8a'; o.shadowBlur = fs * 0.45;
-        item.lines.forEach((l, i) => o.fillText(l, W / 2, y0 + i * lh)); // brilho
-        o.shadowBlur = fs * 0.12; o.shadowColor = 'rgba(18,6,18,0.9)';
-      }
+      if (base) { o.shadowColor = '#ff2d8a'; o.shadowBlur = fs * 0.35; }
       item.lines.forEach((l, i) => o.fillText(l, W / 2, y0 + i * lh));
     };
     const telaTexto = (item) => {
@@ -216,13 +213,14 @@ window.Animacao = {
         }
       }
       const brilho = s.brilho, texto = s.nitida && !s.foto, k = clamp((age - RISE - BURST) / 0.5);
+      // Texto: por baixo das faíscas aparece a letra inteira, meio transparente, para ler bem sem perder o brilho dos fogos.
+      if (texto) { ctx.globalAlpha = k * BASE_TEXTO; ctx.drawImage(s.nitida, 0, 0); }
       ctx.globalAlpha = 0.12;
       for (const q of brilho) dot(q.tx, q.ty, cell * 1.8, q.c);
       for (const q of brilho) {
-        ctx.globalAlpha = (0.8 + 0.2 * Math.sin(age * 5 + q.tw)) * (texto ? 1 - 0.55 * k : 1); // no texto, as faíscas ficam de fundo
+        ctx.globalAlpha = 0.8 + 0.2 * Math.sin(age * 5 + q.tw);
         dot(q.tx, q.ty, cell * 0.5 * (0.85 + 0.15 * Math.sin(age * 5 + q.tw)), q.c);
       }
-      if (texto) { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.drawImage(s.nitida, 0, 0); }
       ctx.globalAlpha = 1;
     }
 
@@ -232,7 +230,8 @@ window.Animacao = {
         ctx.globalAlpha = 1 - f; pinta(q, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5);
       }
       if (s.nitida && fa < 0.3) { // foto ou texto nítido volta a ser faíscas
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1 - fa / 0.3; ctx.drawImage(s.nitida, 0, 0);
+        if (s.foto) ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = (1 - fa / 0.3) * (s.foto ? 1 : BASE_TEXTO); ctx.drawImage(s.nitida, 0, 0);
       }
       ctx.globalAlpha = 1;
     }
