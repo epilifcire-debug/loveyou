@@ -4,7 +4,7 @@
 window.Animacao = {
   iniciar(cv, { nomes, frases = [], fotos = [] }) {
     const ctx = cv.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3); // até 3x para a foto ficar nítida no iPhone
     const PINK = ['#ff4fa3', '#ff8fc7', '#ffd1e8', '#ffffff', '#ff2d8a'];
     const SHOW = 3.0, RISE = 1.6, BURST = 2.0, FADE = 1.0, DELAY = 0.4;
     const SCENE_STEP = RISE + BURST + SHOW, LIFE = SCENE_STEP + FADE + DELAY, FIRE_LIFE = 2.8;
@@ -50,12 +50,13 @@ window.Animacao = {
         const i = (y * W + x) * 4;
         if (d[i + 3] > 128) pts.push({ x: x + passo / 2, y: y + passo / 2, c: cor && `rgb(${d[i]},${d[i + 1]},${d[i + 2]})` });
       }
+      if (cor) pts.tela = off; // a foto já desenhada, para mostrar nítida quando as faíscas param
       return pts;
     }
 
     function heartPath(o) {
-      // Coração grande: ~92% da largura no celular; o meio dele fica na mesma altura dos textos.
-      const s = Math.min((W * 0.92) / 32, (H * 0.5) / 29), cx = W / 2, cy = H * 0.45 - 2.5 * s;
+      // Coração grande: ~97% da largura no celular e até 62% da altura; o meio fica na altura dos textos.
+      const s = Math.min((W * 0.97) / 32, (H * 0.62) / 29), cx = W / 2, cy = H * 0.45 - 2.5 * s;
       o.beginPath();
       for (let t = 0; t <= Math.PI * 2 + 0.01; t += 0.01) {
         const x = cx + s * 16 * Math.pow(Math.sin(t), 3);
@@ -66,14 +67,14 @@ window.Animacao = {
       return { cx, cy, s };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto inteira dentro do coração: diminui (zoom out) até o retângulo da foto caber todo no coração,
-    // e o resto do coração é a mesma foto ampliada, desfocada e escura, para ele continuar cheio.
+    // Foto quase inteira no coração: diminui até a foto caber no coração, deixando só os cantos
+    // para a curva do coração; o resto do coração é a mesma foto ampliada, desfocada e escura.
     const drawFotoAlvo = (img) => (o) => {
       const { cx, cy, s } = heartPath(o);
       const nw = img.naturalWidth, nh = img.naturalHeight, ar = nw / nh;
       const cabe = (w, h, yc) => {
         const x0 = cx - w / 2, y0 = yc - h / 2;
-        for (let i = 0; i <= 16; i++) {
+        for (let i = 4; i <= 12; i++) { // 4..12 de 16: os cantos (1/4 de cada lado) podem sair
           const x = x0 + (w * i) / 16, y = y0 + (h * i) / 16;
           if (!o.isPointInPath(x, y0) || !o.isPointInPath(x, y0 + h) || !o.isPointInPath(x0, y) || !o.isPointInPath(x0 + w, y)) return false;
         }
@@ -133,7 +134,7 @@ window.Animacao = {
         return { tx: p.x, ty: p.y, dx: Math.cos(a) * d, dy: Math.sin(a) * d, c: p.c || PINK[(Math.random() * PINK.length) | 0], delay: Math.random() * DELAY, tw: Math.random() * 6 };
       });
       const sparks = Array.from({ length: 60 }, () => ({ a: Math.random() * Math.PI * 2, d: (0.1 + Math.random() * 0.3) * scale, c: PINK[(Math.random() * PINK.length) | 0] }));
-      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks, foto };
+      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks, foto, nitida: foto && pts.tela };
     }
 
     function drawRocket(s, age) {
@@ -179,6 +180,7 @@ window.Animacao = {
     function drawHold(s, age) {
       if (s.foto) { // foto parada e nítida, com o contorno do coração brilhando
         for (const q of s.parts) pinta(s, q.tx, q.ty, 0, q.c);
+        ctx.globalAlpha = clamp((age - RISE - BURST) / 0.5); ctx.drawImage(s.nitida, 0, 0); // faíscas viram a foto original
         ctx.globalAlpha = 0.75 + 0.25 * Math.sin(age * 4); ctx.strokeStyle = '#ff8fc7'; ctx.lineWidth = cell * 0.8; heartPath(ctx); ctx.stroke();
         ctx.globalAlpha = 1;
         return;
@@ -197,6 +199,7 @@ window.Animacao = {
         const f = clamp((fa - q.delay) / FADE); if (f >= 1) continue;
         ctx.globalAlpha = 1 - f; pinta(s, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5, q.c);
       }
+      if (s.foto && fa < 0.3) { ctx.globalAlpha = 1 - fa / 0.3; ctx.drawImage(s.nitida, 0, 0); } // foto nítida volta a ser faíscas
       ctx.globalAlpha = 1;
     }
 

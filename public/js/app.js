@@ -87,13 +87,13 @@ $('#sair').addEventListener('click', async () => {
   eu = null; location.hash = '#/login';
 });
 
-// ----- passo 1: fotos (reduzidas no aparelho para no máximo 1280 px, que basta para as faíscas) -----
+// ----- passo 1: fotos (reduzidas no aparelho para no máximo 2048 px, nítidas até em tela 3x) -----
 async function reduzir(arq) {
   const img = await createImageBitmap(arq);
-  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const k = Math.min(1, 2048 / Math.max(img.width, img.height));
   const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
+  return c.toDataURL('image/jpeg', 0.92);
 }
 function mostrarFotos() {
   $('#miniaturas').replaceChildren(...rascunho.fotos.map((f, i) => el('div', { className: 'miniatura' },
