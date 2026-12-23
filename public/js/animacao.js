@@ -66,16 +66,19 @@ window.Animacao = {
       return { cx, cy, s };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto recortada em coração, preenchendo o coração todo. O ponto a 40% da altura da foto,
-    // onde costumam ficar os rostos, vai para a parte mais larga do coração, sem deixar faixa vazia.
+    // Foto inteira no coração: zoom out até a foto toda caber no tamanho do coração (só as pontas
+    // arredondadas ficam de fora) e o resto do coração é a mesma foto ampliada, desfocada e escura.
     const drawFotoAlvo = (img) => (o) => {
       const { cx, cy, s } = heartPath(o);
+      const nw = img.naturalWidth, nh = img.naturalHeight, meio = cy + 2.5 * s;
       o.clip();
-      const k = Math.max((s * 33) / img.naturalWidth, (s * 30) / img.naturalHeight);
-      const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-      const topo = cy - 12.5 * s, base = cy + 17.5 * s;
-      const iy = Math.min(topo, Math.max(base - ih, cy - 4 * s - 0.4 * ih));
-      o.drawImage(img, cx - iw / 2, iy, iw, ih);
+      const k = Math.max((s * 33) / nw, (s * 30) / nh), bw = nw * k, bh = nh * k;
+      o.filter = `blur(${Math.round(s * 0.8)}px)`;
+      o.drawImage(img, cx - bw / 2, meio - bh / 2, bw, bh);
+      o.filter = 'none';
+      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, meio - bh / 2, bw, bh);
+      const f = Math.min((s * 33) / nw, (s * 30) / nh), fw = nw * f, fh = nh * f;
+      o.drawImage(img, cx - fw / 2, meio - fh / 2, fw, fh);
     };
 
     const drawText = (item) => (o) => {
