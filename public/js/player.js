@@ -17,21 +17,30 @@ document.querySelector('.versao').textContent = window.APP_VERSAO || '';
     if (!r2.ok) return iniciar();
     const som = Object.assign(new Audio(URL.createObjectURL(await r2.blob())), { loop: true });
     const botao = document.getElementById('som');
-    const liberar = (e) => { if (e.target !== botao) som.play().catch(() => {}); }; // o botão trata o próprio clique
-    const parar = () => { removeEventListener('pointerdown', liberar); removeEventListener('keydown', liberar); };
-    const mostrar = () => { botao.textContent = som.paused ? '🔇 Ligar o som' : '🔊'; botao.classList.remove('dica'); };
-    som.addEventListener('playing', () => { parar(); mostrar(); });
-    som.addEventListener('pause', mostrar);
-    botao.addEventListener('click', () => (som.paused ? som.play().catch(() => {}) : som.pause()));
-    botao.textContent = '🔊';
+    // O som começa ligado (🔊). Se o navegador bloquear som sem toque, ele continua ligado e a música
+    // começa no primeiro toque em qualquer lugar da tela. Só o botão desliga.
+    let mudo = false;
+    const GESTOS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    const tocar = () => { if (!mudo) som.play().catch(() => {}); };
+    const liberar = (e) => { if (e.target !== botao) tocar(); }; // o botão trata o próprio clique
+    const mostrar = () => {
+      botao.textContent = mudo ? '🔇' : '🔊';
+      botao.setAttribute('aria-label', mudo ? 'Ligar o som' : 'Desligar o som');
+    };
+    som.addEventListener('playing', () => { GESTOS.forEach((g) => removeEventListener(g, liberar)); botao.classList.remove('dica'); });
+    botao.addEventListener('click', () => {
+      if (!mudo && som.paused) return tocar(); // bloqueado pelo navegador: o toque no botão liga a música
+      mudo = !mudo;
+      mudo ? som.pause() : tocar();
+      mostrar();
+    });
+    mostrar();
     botao.hidden = false;
     iniciar();
-    // Tenta tocar já; se o navegador bloquear som sem toque, a música começa no primeiro toque em qualquer lugar.
     som.play().catch(() => {
       if (!som.paused) return;
-      botao.textContent = '🔇 Toque para ouvir';
       botao.classList.add('dica');
-      addEventListener('pointerdown', liberar); addEventListener('keydown', liberar);
+      GESTOS.forEach((g) => addEventListener(g, liberar));
     });
   } catch {
     const msg = document.getElementById('msg');
