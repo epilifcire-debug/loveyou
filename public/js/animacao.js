@@ -51,7 +51,7 @@ window.Animacao = {
         const i = (y * W + x) * 4;
         if (d[i + 3] > 128) pts.push({ x: x + passo / 2, y: y + passo / 2, c: cor && `rgb(${d[i]},${d[i + 1]},${d[i + 2]})` });
       }
-      if (cor) pts.tela = off; // a foto já desenhada, para mostrar nítida quando as faíscas param
+      if (cor) Object.assign(pts, { tela: off, dados: d }); // a foto já desenhada, para mostrar nítida quando as faíscas param
       return pts;
     }
 
@@ -70,14 +70,14 @@ window.Animacao = {
       return { cx, cy, sx, sy };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto inteira dentro do coração: o maior tamanho em que a foto toda cabe no coração; o resto do
-    // coração é a mesma foto ampliada, desfocada e escura, para ele continuar cheio.
+    // Foto dentro do coração, com as bordas se desfazendo em luz: o maior tamanho em que a foto cabe no
+    // coração (as bordas esmaecidas podem encostar na curva); o resto do coração é feito de faíscas.
     const drawFotoAlvo = (img) => (o) => {
       const { cx, cy, sx, sy } = heartPath(o);
       const nw = img.naturalWidth, nh = img.naturalHeight, ar = nw / nh;
       const cabe = (w, h, yc) => {
         const x0 = cx - w / 2, y0 = yc - h / 2;
-        for (let i = 0; i <= 16; i++) {
+        for (let i = 3; i <= 13; i++) { // 3..13 de 16: só as pontas, que somem no esmaecido, saem do coração
           const x = x0 + (w * i) / 16, y = y0 + (h * i) / 16;
           if (!o.isPointInPath(x, y0) || !o.isPointInPath(x, y0 + h) || !o.isPointInPath(x0, y) || !o.isPointInPath(x0 + w, y)) return false;
         }
@@ -91,13 +91,19 @@ window.Animacao = {
         for (let j = 0; j <= 30 && achou === null; j++) { const y = cy - 12.5 * sy + (30 * sy * j) / 30; if (cabe(w, h, y)) achou = y; }
         if (achou === null) hi = h; else { lo = h; yc = achou; }
       }
+      const w = lo * ar, h = lo, x0 = cx - w / 2, y0 = yc - h / 2, f = Math.min(w, h) * 0.12;
+      const tmp = Object.assign(document.createElement('canvas'), { width: W, height: H }), t = tmp.getContext('2d');
+      t.drawImage(img, x0, y0, w, h);
+      // Esmaece as quatro bordas (degradê apagando), sem filtro, para funcionar em qualquer navegador.
+      t.globalCompositeOperation = 'destination-out';
+      for (const [gx0, gy0, gx1, gy1, rx, ry, rw, rh] of [
+        [x0, 0, x0 + f, 0, x0, y0, f, h], [x0 + w, 0, x0 + w - f, 0, x0 + w - f, y0, f, h],
+        [0, y0, 0, y0 + f, x0, y0, w, f], [0, y0 + h, 0, y0 + h - f, x0, y0 + h - f, w, f]]) {
+        const g = t.createLinearGradient(gx0, gy0, gx1, gy1); g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        t.fillStyle = g; t.fillRect(rx, ry, rw, rh);
+      }
       o.clip();
-      const k = Math.max((sx * 33) / nw, (sy * 30) / nh), bw = nw * k, bh = nh * k;
-      o.filter = `blur(${Math.round(sx * 0.8)}px)`;
-      o.drawImage(img, cx - bw / 2, cy + 2.5 * sy - bh / 2, bw, bh);
-      o.filter = 'none';
-      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, cy + 2.5 * sy - bh / 2, bw, bh);
-      o.drawImage(img, cx - (lo * ar) / 2, yc - lo / 2, lo * ar, lo);
+      o.drawImage(tmp, 0, 0);
     };
 
     const drawText = (item) => (o) => {
@@ -128,16 +134,23 @@ window.Animacao = {
       if (item.type === 'fire') return makeFire(start);
       const foto = item.type === 'foto';
       if (foto && !(item.img.complete && item.img.naturalWidth)) return null; // foto ainda carregando: pula esta volta
-      const pts = foto ? rasterTargets(drawFotoAlvo(item.img), fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
+      let pts = foto ? rasterTargets(drawFotoAlvo(item.img), fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
       if (!pts.length) return null;
+      const nitida = foto && pts.tela;
+      if (foto) { // o contorno do coração e faíscas soltas em volta da foto, como nos fogos
+        const d = pts.dados, alfa = (p) => d[((p.y | 0) * W + (p.x | 0)) * 4 + 3];
+        const contorno = rasterTargets((o) => { o.strokeStyle = '#fff'; o.lineWidth = cell * 2.5; heartPath(o); o.stroke(); });
+        const miolo = rasterTargets(drawHeart).filter((p) => alfa(p) < 150 && Math.random() < 0.22); // faíscas soltas, que também cobrem a borda esmaecida
+        pts = pts.map((p) => ({ ...p, quad: true })).concat(contorno, miolo);
+      }
       const bx = W / 2 + (Math.random() - 0.5) * W * 0.25, by = H * (0.22 + Math.random() * 0.08);
       const scale = Math.min(W, H) * 0.5;
       const parts = pts.map((p) => {
         const a = Math.random() * Math.PI * 2, d = (0.15 + Math.random() * 0.35) * scale;
-        return { tx: p.x, ty: p.y, dx: Math.cos(a) * d, dy: Math.sin(a) * d, c: p.c || PINK[(Math.random() * PINK.length) | 0], delay: Math.random() * DELAY, tw: Math.random() * 6 };
+        return { tx: p.x, ty: p.y, dx: Math.cos(a) * d, dy: Math.sin(a) * d, c: p.c || PINK[(Math.random() * PINK.length) | 0], delay: Math.random() * DELAY, tw: Math.random() * 6, quad: p.quad, cintila: p.quad && Math.random() < 0.006 };
       });
       const sparks = Array.from({ length: 60 }, () => ({ a: Math.random() * Math.PI * 2, d: (0.1 + Math.random() * 0.3) * scale, c: PINK[(Math.random() * PINK.length) | 0] }));
-      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks, foto, nitida: foto && pts.tela };
+      return { start, bx, by, sx: W * (0.2 + 0.6 * Math.random()), parts, sparks, foto, nitida, brilho: parts.filter((q) => !q.quad), cintila: parts.filter((q) => q.cintila) };
     }
 
     function drawRocket(s, age) {
@@ -168,11 +181,11 @@ window.Animacao = {
     }
 
     // Faísca da foto é um quadradinho da cor do pixel (mais leve que círculo e sem buracos entre elas).
-    const pinta = (s, x, y, r, c) => (s.foto ? ((ctx.fillStyle = c), ctx.fillRect(x - fc / 2, y - fc / 2, fc, fc)) : dot(x, y, r, c));
+    const pinta = (q, x, y, r) => (q.quad ? ((ctx.fillStyle = q.c), ctx.fillRect(x - fc / 2, y - fc / 2, fc, fc)) : dot(x, y, r, q.c));
 
     function drawBurst(s, age) {
       const p = (age - RISE) / BURST, e = easeIO(p);
-      for (const q of s.parts) pinta(s, lerp(s.bx, q.tx, e) + q.dx * Math.sin(Math.PI * p), lerp(s.by, q.ty, e) + q.dy * Math.sin(Math.PI * p), cell * 0.5, q.c);
+      for (const q of s.parts) pinta(q, lerp(s.bx, q.tx, e) + q.dx * Math.sin(Math.PI * p), lerp(s.by, q.ty, e) + q.dy * Math.sin(Math.PI * p), cell * 0.5);
       for (const sp of s.sparks) {
         const r = sp.d * p;
         ctx.globalAlpha = 1 - p; dot(s.bx + Math.cos(sp.a) * r, s.by + Math.sin(sp.a) * r + p * p * cell * 20, cell * 0.4, sp.c);
@@ -181,16 +194,20 @@ window.Animacao = {
     }
 
     function drawHold(s, age) {
-      if (s.foto) { // foto parada e nítida, com o contorno do coração brilhando
-        for (const q of s.parts) pinta(s, q.tx, q.ty, 0, q.c);
-        ctx.globalAlpha = clamp((age - RISE - BURST) / 0.5); ctx.drawImage(s.nitida, 0, 0); // faíscas viram a foto original
-        ctx.globalAlpha = 0.75 + 0.25 * Math.sin(age * 4); ctx.strokeStyle = '#ff8fc7'; ctx.lineWidth = cell * 0.8; heartPath(ctx); ctx.stroke();
-        ctx.globalAlpha = 1;
-        return;
+      if (s.foto) { // faíscas da foto viram a foto original, e as faíscas em volta continuam piscando
+        const k = clamp((age - RISE - BURST) / 0.5);
+        if (k < 1) { ctx.globalAlpha = 1 - k; for (const q of s.parts) if (q.quad) pinta(q, q.tx, q.ty, 0); }
+        ctx.globalAlpha = k; ctx.drawImage(s.nitida, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        for (const q of s.cintila) { // brilhos piscando por cima da foto
+          const b = Math.pow(Math.max(0, Math.sin(age * 2.5 + q.tw)), 6);
+          if (b > 0.02) { ctx.globalAlpha = b * 0.35; dot(q.tx, q.ty, cell * 1.6, '#ff8fc7'); ctx.globalAlpha = b; dot(q.tx, q.ty, cell * 0.45, '#fff'); }
+        }
       }
+      const brilho = s.brilho;
       ctx.globalAlpha = 0.12;
-      for (const q of s.parts) dot(q.tx, q.ty, cell * 1.8, q.c);
-      for (const q of s.parts) {
+      for (const q of brilho) dot(q.tx, q.ty, cell * 1.8, q.c);
+      for (const q of brilho) {
         ctx.globalAlpha = 0.8 + 0.2 * Math.sin(age * 5 + q.tw);
         dot(q.tx, q.ty, cell * 0.5 * (0.85 + 0.15 * Math.sin(age * 5 + q.tw)), q.c);
       }
@@ -200,7 +217,7 @@ window.Animacao = {
     function drawFade(s, fa) {
       for (const q of s.parts) {
         const f = clamp((fa - q.delay) / FADE); if (f >= 1) continue;
-        ctx.globalAlpha = 1 - f; pinta(s, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5, q.c);
+        ctx.globalAlpha = 1 - f; pinta(q, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5);
       }
       if (s.foto && fa < 0.3) { ctx.globalAlpha = 1 - fa / 0.3; ctx.drawImage(s.nitida, 0, 0); } // foto nítida volta a ser faíscas
       ctx.globalAlpha = 1;
