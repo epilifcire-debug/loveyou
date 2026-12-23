@@ -66,19 +66,34 @@ window.Animacao = {
       return { cx, cy, s };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto inteira no coração: zoom out até a foto toda caber no tamanho do coração (só as pontas
-    // arredondadas ficam de fora) e o resto do coração é a mesma foto ampliada, desfocada e escura.
+    // Foto inteira dentro do coração: diminui (zoom out) até o retângulo da foto caber todo no coração,
+    // e o resto do coração é a mesma foto ampliada, desfocada e escura, para ele continuar cheio.
     const drawFotoAlvo = (img) => (o) => {
       const { cx, cy, s } = heartPath(o);
-      const nw = img.naturalWidth, nh = img.naturalHeight, meio = cy + 2.5 * s;
+      const nw = img.naturalWidth, nh = img.naturalHeight, ar = nw / nh;
+      const cabe = (w, h, yc) => {
+        const x0 = cx - w / 2, y0 = yc - h / 2;
+        for (let i = 0; i <= 16; i++) {
+          const x = x0 + (w * i) / 16, y = y0 + (h * i) / 16;
+          if (!o.isPointInPath(x, y0) || !o.isPointInPath(x, y0 + h) || !o.isPointInPath(x0, y) || !o.isPointInPath(x0 + w, y)) return false;
+        }
+        return true;
+      };
+      // Maior altura que cabe, testando a foto em várias alturas do coração (ele é mais largo em cima).
+      let lo = 0, hi = Math.min(30 * s, (33 * s) / ar), yc = cy;
+      for (let it = 0; it < 16; it++) {
+        const h = (lo + hi) / 2, w = h * ar;
+        let achou = null;
+        for (let j = 0; j <= 24 && achou === null; j++) { const y = cy - 12.5 * s + (30 * s * j) / 24; if (cabe(w, h, y)) achou = y; }
+        if (achou === null) hi = h; else { lo = h; yc = achou; }
+      }
       o.clip();
       const k = Math.max((s * 33) / nw, (s * 30) / nh), bw = nw * k, bh = nh * k;
       o.filter = `blur(${Math.round(s * 0.8)}px)`;
-      o.drawImage(img, cx - bw / 2, meio - bh / 2, bw, bh);
+      o.drawImage(img, cx - bw / 2, cy + 2.5 * s - bh / 2, bw, bh);
       o.filter = 'none';
-      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, meio - bh / 2, bw, bh);
-      const f = Math.min((s * 33) / nw, (s * 30) / nh), fw = nw * f, fh = nh * f;
-      o.drawImage(img, cx - fw / 2, meio - fh / 2, fw, fh);
+      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, cy - 15 * s, bw, 35 * s);
+      o.drawImage(img, cx - (lo * ar) / 2, yc - lo / 2, lo * ar, lo);
     };
 
     const drawText = (item) => (o) => {
