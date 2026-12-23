@@ -6,6 +6,7 @@ window.Animacao = {
     const ctx = cv.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 3); // até 3x para a foto ficar nítida no iPhone
     const PINK = ['#ff4fa3', '#ff8fc7', '#ffd1e8', '#ffffff', '#ff2d8a'];
+    const ESTICA = 1.5; // quanto o coração pode ficar mais alto que o normal em tela alta
     const SHOW = 3.0, RISE = 1.6, BURST = 2.0, FADE = 1.0, DELAY = 0.4;
     const SCENE_STEP = RISE + BURST + SHOW, LIFE = SCENE_STEP + FADE + DELAY, FIRE_LIFE = 2.8;
 
@@ -55,45 +56,47 @@ window.Animacao = {
     }
 
     function heartPath(o) {
-      // Coração grande: ~97% da largura no celular e até 62% da altura; o meio fica na altura dos textos.
-      const s = Math.min((W * 0.97) / 32, (H * 0.62) / 29), cx = W / 2, cy = H * 0.45 - 2.5 * s;
+      // Coração quase da tela toda: 98% da largura e até 80% da altura. Em tela alta (celular) ele pode
+      // ficar até 1,5x mais alto que o normal, para a foto caber maior. O meio fica na altura dos textos.
+      const sx = Math.min((W * 0.98) / 32, (H * 0.8) / 29), sy = Math.min((H * 0.8) / 29, sx * ESTICA);
+      const cx = W / 2, cy = H * 0.45 - 2.5 * sy;
       o.beginPath();
       for (let t = 0; t <= Math.PI * 2 + 0.01; t += 0.01) {
-        const x = cx + s * 16 * Math.pow(Math.sin(t), 3);
-        const y = cy - s * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        const x = cx + sx * 16 * Math.pow(Math.sin(t), 3);
+        const y = cy - sy * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
         t === 0 ? o.moveTo(x, y) : o.lineTo(x, y);
       }
       o.closePath();
-      return { cx, cy, s };
+      return { cx, cy, sx, sy };
     }
     const drawHeart = (o) => { o.fillStyle = '#fff'; heartPath(o); o.fill(); };
-    // Foto quase inteira no coração: diminui até a foto caber no coração, deixando só os cantos
-    // para a curva do coração; o resto do coração é a mesma foto ampliada, desfocada e escura.
+    // Foto inteira dentro do coração: o maior tamanho em que a foto toda cabe no coração; o resto do
+    // coração é a mesma foto ampliada, desfocada e escura, para ele continuar cheio.
     const drawFotoAlvo = (img) => (o) => {
-      const { cx, cy, s } = heartPath(o);
+      const { cx, cy, sx, sy } = heartPath(o);
       const nw = img.naturalWidth, nh = img.naturalHeight, ar = nw / nh;
       const cabe = (w, h, yc) => {
         const x0 = cx - w / 2, y0 = yc - h / 2;
-        for (let i = 4; i <= 12; i++) { // 4..12 de 16: os cantos (1/4 de cada lado) podem sair
+        for (let i = 0; i <= 16; i++) {
           const x = x0 + (w * i) / 16, y = y0 + (h * i) / 16;
           if (!o.isPointInPath(x, y0) || !o.isPointInPath(x, y0 + h) || !o.isPointInPath(x0, y) || !o.isPointInPath(x0 + w, y)) return false;
         }
         return true;
       };
       // Maior altura que cabe, testando a foto em várias alturas do coração (ele é mais largo em cima).
-      let lo = 0, hi = Math.min(30 * s, (33 * s) / ar), yc = cy;
+      let lo = 0, hi = Math.min(30 * sy, (33 * sx) / ar), yc = cy;
       for (let it = 0; it < 16; it++) {
         const h = (lo + hi) / 2, w = h * ar;
         let achou = null;
-        for (let j = 0; j <= 24 && achou === null; j++) { const y = cy - 12.5 * s + (30 * s * j) / 24; if (cabe(w, h, y)) achou = y; }
+        for (let j = 0; j <= 30 && achou === null; j++) { const y = cy - 12.5 * sy + (30 * sy * j) / 30; if (cabe(w, h, y)) achou = y; }
         if (achou === null) hi = h; else { lo = h; yc = achou; }
       }
       o.clip();
-      const k = Math.max((s * 33) / nw, (s * 30) / nh), bw = nw * k, bh = nh * k;
-      o.filter = `blur(${Math.round(s * 0.8)}px)`;
-      o.drawImage(img, cx - bw / 2, cy + 2.5 * s - bh / 2, bw, bh);
+      const k = Math.max((sx * 33) / nw, (sy * 30) / nh), bw = nw * k, bh = nh * k;
+      o.filter = `blur(${Math.round(sx * 0.8)}px)`;
+      o.drawImage(img, cx - bw / 2, cy + 2.5 * sy - bh / 2, bw, bh);
       o.filter = 'none';
-      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, cy - 15 * s, bw, 35 * s);
+      o.fillStyle = 'rgba(18,6,18,0.55)'; o.fillRect(cx - bw / 2, cy + 2.5 * sy - bh / 2, bw, bh);
       o.drawImage(img, cx - (lo * ar) / 2, yc - lo / 2, lo * ar, lo);
     };
 
