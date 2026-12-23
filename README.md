@@ -8,6 +8,9 @@ Web app (PWA) para criar montagens: fogos que viram coração, de 1 a 5 fotos do
 - **Login:** feito pelo próprio app (senha com bcrypt, sessão em cookie httpOnly). "Esqueci a senha" envia um link por SMTP que vale por 1 hora.
 - **Versão:** campo `version` do `package.json`; aparece abaixo de "by: efcsys" e no nome do cache do PWA.
 
+## Vídeo do link público
+Quando o dono publica o link, o servidor gera um MP4 9:16 (1080x1920, 30 fps) de um ciclo completo da animação, com a música, e guarda no banco (coluna `video`). É a mesma animação do navegador (`public/js/animacao.js`) rodando num canvas do Node (`video/renderizar.mjs`, com `@napi-rs/canvas` e o ffmpeg de `@ffmpeg-installer/ffmpeg`), num processo separado (`video/gerar.mjs`), um vídeo por vez. Trocar a música refaz o vídeo. Na página pública, depois do 1º ciclo, aparecem Compartilhar (menu do celular com o arquivo), Baixar vídeo e Assistir de novo. Gerar um vídeo leva de 1 a 3 minutos e usa cerca de 550 MB de memória no pico, por isso o app precisa de 1 GB de RAM.
+
 ## Variáveis de ambiente
 Veja `.env.example`: `APP_URL`, `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Em produção, cadastre-as no painel do Shard Cloud; nunca faça commit do `.env`.
 

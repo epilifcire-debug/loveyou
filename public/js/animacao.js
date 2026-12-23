@@ -1,8 +1,10 @@
 'use strict';
 // Fogos → coração → fotos em faíscas intercaladas com nomes e frases, em loop. Baseado na animação de referência aprovada.
 // Uso: const parar = Animacao.iniciar(canvas, { nomes, frases, fotos }); fotos = lista de URLs (até 5).
+// parar.duracao = segundos de um ciclo completo; onCiclo é chamado uma vez quando o 1º ciclo termina.
+// umCiclo para de lançar cenas depois do 1º ciclo e imgs aceita imagens já carregadas (usados no vídeo do servidor).
 window.Animacao = {
-  iniciar(cv, { nomes, frases = [], fotos = [] }) {
+  iniciar(cv, { nomes, frases = [], fotos = [], imgs: prontas, umCiclo = false, onCiclo }) {
     const ctx = cv.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 3); // até 3x para a foto ficar nítida no iPhone
     const PINK = ['#ff4fa3', '#ff8fc7', '#ffd1e8', '#ffffff', '#ff2d8a'];
@@ -23,7 +25,7 @@ window.Animacao = {
     };
     const SEQ = [{ type: 'fire' }, { type: 'heart' }];
     // Foto 1, nomes, foto 2, frase 1, foto 3, frase 2... (o que sobrar vai no fim).
-    const imgs = fotos.map((src) => Object.assign(new Image(), { src }));
+    const imgs = prontas || fotos.map((src) => Object.assign(new Image(), { src }));
     const textos = [{ type: 'text', lines: linhas(nomes), size: 0.12 }, ...frases.map((f) => {
       const l = linhas(f);
       return { type: 'text', lines: l, size: l.length === 1 && f.length <= 10 ? 0.2 : 0.13 };
@@ -33,7 +35,9 @@ window.Animacao = {
       if (textos[i]) SEQ.push(textos[i]);
     }
 
-    let W, H, cell, fc, scenes, idx, nextSpawn, t0, raf, ativo = true;
+    // Um ciclo: a abertura, as outras cenas uma a uma, e o tempo de a última sumir.
+    const DURACAO = FIRE_STEP + (SEQ.length - 2) * SCENE_STEP + LIFE;
+    let W, H, cell, fc, scenes, idx, nextSpawn, t0, raf, ativo = true, avisou = false;
     const lerp = (a, b, p) => a + (b - a) * p, clamp = (v) => Math.max(0, Math.min(1, v));
     const easeOut = (p) => 1 - Math.pow(1 - p, 3), easeIO = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
     const dot = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
@@ -340,7 +344,12 @@ window.Animacao = {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#120612'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
-      while (nextSpawn <= t) { const s = makeScene(idx, nextSpawn); if (s) scenes.push(s); idx++; nextSpawn += s?.type === 'fire' ? FIRE_STEP : SCENE_STEP; }
+      while (nextSpawn <= t && !(umCiclo && idx >= SEQ.length)) {
+        const tipo = SEQ[idx % SEQ.length].type, s = makeScene(idx, nextSpawn);
+        if (s) scenes.push(s);
+        idx++; nextSpawn += tipo === 'fire' ? FIRE_STEP : SCENE_STEP;
+      }
+      if (!avisou && t >= DURACAO) { avisou = true; onCiclo?.(); }
       scenes = scenes.filter((s) => t - s.start < LIFE);
       for (const s of scenes) drawScene(s, t - s.start);
       raf = requestAnimationFrame(frame);
@@ -350,6 +359,6 @@ window.Animacao = {
     ro.observe(cv);
     resize();
     raf = requestAnimationFrame(frame);
-    return () => { ativo = false; cancelAnimationFrame(raf); ro.disconnect(); };
+    return Object.assign(() => { ativo = false; cancelAnimationFrame(raf); ro.disconnect(); }, { duracao: DURACAO });
   },
 };

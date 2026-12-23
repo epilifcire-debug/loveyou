@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 
 const env = process.env;
 const VERSAO = 'v' + JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
@@ -28,6 +29,36 @@ const smtp = env.SMTP_HOST && nodemailer.createTransport({
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const token = () => crypto.randomBytes(32).toString('base64url');
 const erro = (res, status, msg) => res.status(status).json({ erro: msg });
+
+// ---------- vídeo do link público ----------
+// Um vídeo por vez, num processo separado (video/gerar.mjs), para não travar o servidor.
+const fila = [];
+let gerando = null; // id do vídeo em produção
+// refazer: algo mudou (a música) enquanto o vídeo era feito, então ele entra de novo na fila.
+function pedirVideo(id, refazer = false) {
+  if ((id === gerando && !refazer) || fila.includes(id)) return proximoVideo();
+  fila.push(id);
+  proximoVideo();
+}
+function proximoVideo() {
+  if (gerando || !fila.length) return;
+  const id = (gerando = fila.shift());
+  const filho = spawn(process.execPath, ['--expose-gc', '--max-old-space-size=160', new URL('./video/gerar.mjs', import.meta.url).pathname, id], {
+    env: { ...env, MALLOC_ARENA_MAX: '2' }, stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  const limite = setTimeout(() => filho.kill('SIGKILL'), 20 * 60e3); // nunca deveria passar de alguns minutos
+  let acabou = false;
+  const terminar = async (code) => {
+    if (acabou) return;
+    acabou = true;
+    clearTimeout(limite);
+    if (code !== 0) await db.query("update montagens set video_estado = 'erro' where id = $1 and video_estado = 'gerando'", [id]).catch(() => {});
+    gerando = null;
+    proximoVideo();
+  };
+  filho.on('error', (e) => { console.error('loveyou: não abriu o gerador de vídeo:', e); terminar(1); });
+  filho.on('exit', terminar);
+}
 
 // ---------- validação ----------
 const RE_USUARIO = /^[a-z0-9._-]{3,30}$/;
@@ -161,7 +192,7 @@ app.post('/api/senha/redefinir', limitar, async (req, res) => {
 });
 
 // ----- montagens (só do dono) -----
-const CAMPOS = 'id, nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica, publica, slug, criado_em';
+const CAMPOS = 'id, nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica, publica, slug, video_estado, criado_em';
 const minha = async (req) =>
   (await db.query(`select ${CAMPOS} from montagens where id = $1 and usuario_id = $2`, [req.params.id, req.usuario.id])).rows[0];
 const RE_UUID = /^[0-9a-f-]{36}$/;
@@ -204,11 +235,16 @@ app.get('/api/montagens/:id/foto/:n', exigirLogin, async (req, res) => {
   rows[0] ? enviarFoto(res, rows[0].foto, 'private, max-age=86400') : erro(res, 404, 'Montagem não encontrada.');
 });
 
+// Link longo (32 caracteres aleatórios), impossível de adivinhar. Links curtos antigos viram longos ao publicar de novo.
 app.post('/api/montagens/:id/publicar', exigirLogin, async (req, res) => {
   const { rows } = await db.query(
-    `update montagens set publica = true, slug = coalesce(slug, $3)
-     where id = $1 and usuario_id = $2 returning slug`, [req.params.id, req.usuario.id, crypto.randomBytes(6).toString('base64url')]);
-  rows[0] ? res.json({ slug: rows[0].slug }) : erro(res, 404, 'Montagem não encontrada.');
+    `update montagens set publica = true,
+       slug = case when slug is null or length(slug) < 32 then $3 else slug end,
+       video_estado = case when video_estado = 'pronto' and video is not null then 'pronto' else 'gerando' end
+     where id = $1 and usuario_id = $2 returning slug, video_estado`, [req.params.id, req.usuario.id, crypto.randomBytes(24).toString('base64url')]);
+  if (!rows[0]) return erro(res, 404, 'Montagem não encontrada.');
+  if (rows[0].video_estado === 'gerando') pedirVideo(req.params.id);
+  res.json({ slug: rows[0].slug });
 });
 
 app.post('/api/montagens/:id/privar', exigirLogin, async (req, res) => {
@@ -220,12 +256,18 @@ app.post('/api/montagens/:id/privar', exigirLogin, async (req, res) => {
 const ehMp3 = (b) => b.length > 3 && (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0));
 app.put('/api/montagens/:id/musica', exigirLogin, express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || !ehMp3(req.body)) return erro(res, 400, 'Escolha um arquivo de música MP3.');
-  const { rowCount } = await db.query('update montagens set musica = $3 where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id, req.body]);
-  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
+  const { rows } = await db.query(`update montagens set musica = $3, video = null, video_estado = case when publica then 'gerando' end
+    where id = $1 and usuario_id = $2 returning publica`, [req.params.id, req.usuario.id, req.body]);
+  if (!rows[0]) return erro(res, 404, 'Montagem não encontrada.');
+  if (rows[0].publica) pedirVideo(req.params.id, true); // a música mudou: o vídeo é refeito
+  res.json({ ok: true });
 });
 app.delete('/api/montagens/:id/musica', exigirLogin, async (req, res) => {
-  const { rowCount } = await db.query('update montagens set musica = null where id = $1 and usuario_id = $2', [req.params.id, req.usuario.id]);
-  rowCount ? res.json({ ok: true }) : erro(res, 404, 'Montagem não encontrada.');
+  const { rows } = await db.query(`update montagens set musica = null, video = null, video_estado = case when publica then 'gerando' end
+    where id = $1 and usuario_id = $2 returning publica`, [req.params.id, req.usuario.id]);
+  if (!rows[0]) return erro(res, 404, 'Montagem não encontrada.');
+  if (rows[0].publica) pedirVideo(req.params.id, true);
+  res.json({ ok: true });
 });
 const enviarMusica = (res, musica, cache) =>
   musica ? res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': cache }).send(musica) : erro(res, 404, 'Sem música.');
@@ -240,9 +282,37 @@ app.delete('/api/montagens/:id', exigirLogin, async (req, res) => {
 });
 
 // ----- link público -----
+// Nada do link público vai para buscadores.
+app.use(['/p/', '/api/p/'], (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow, noarchive'); next(); });
 app.get('/api/p/:slug', async (req, res) => {
-  const { rows } = await db.query('select nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica from montagens where slug = $1 and publica', [req.params.slug]);
+  const { rows } = await db.query(`select nomes, frases, cardinality(fotos) as total_fotos, musica is not null as tem_musica,
+    case when video_estado = 'pronto' and video is not null then 'pronto' when video_estado = 'erro' then 'erro' else 'gerando' end as video
+    from montagens where slug = $1 and publica`, [req.params.slug]);
   rows[0] ? res.json(rows[0]) : erro(res, 404, 'Montagem não encontrada.');
+});
+// Vídeo MP4, com pedaços (Range) para o iPhone. Some na hora em que o dono desativa o link.
+app.get('/api/p/:slug/video', async (req, res) => {
+  const { rows } = await db.query(`select nomes, octet_length(video) as tamanho from montagens
+    where slug = $1 and publica and video_estado = 'pronto' and video is not null`, [req.params.slug]);
+  if (!rows[0]) return erro(res, 404, 'Vídeo não encontrado.');
+  const total = Number(rows[0].tamanho);
+  const nome = 'loveyou-' + (rows[0].nomes.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'video') + '.mp4';
+  res.set({
+    'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+    'Content-Disposition': `${req.query.baixar ? 'attachment' : 'inline'}; filename="${nome}"`,
+  });
+  const faixa = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') || '');
+  let ini = 0, fim = total - 1;
+  if (faixa) {
+    ini = faixa[1] ? Number(faixa[1]) : Math.max(0, total - Number(faixa[2]));
+    fim = faixa[1] && faixa[2] ? Math.min(Number(faixa[2]), total - 1) : total - 1;
+    if (ini > fim || ini >= total) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+    res.status(206).set('Content-Range', `bytes ${ini}-${fim}/${total}`);
+  }
+  const { rows: r2 } = await db.query('select substring(video from $2 for $3) as parte from montagens where slug = $1 and publica',
+    [req.params.slug, ini + 1, fim - ini + 1]);
+  if (!r2[0]?.parte) return erro(res, 404, 'Vídeo não encontrado.');
+  res.set('Content-Length', String(r2[0].parte.length)).end(r2[0].parte);
 });
 app.get('/api/p/:slug/musica', async (req, res) => {
   const { rows } = await db.query('select musica from montagens where slug = $1 and publica', [req.params.slug]);
@@ -268,5 +338,8 @@ app.use((err, req, res, _next) => {
 
 await db.query(readFileSync(new URL('./db/schema.sql', import.meta.url), 'utf8'));
 await db.query('delete from sessoes where expira_em < now()');
+// Vídeos que ficaram por fazer (app reiniciou no meio, ou links publicados antes desta versão).
+for (const { id } of (await db.query(`select id from montagens where publica and (video is null or video_estado is distinct from 'pronto')
+  order by criado_em`)).rows) pedirVideo(id);
 const porta = Number(env.PORT || 80);
 app.listen(porta, () => console.log(`loveyou ${VERSAO} na porta ${porta}`));

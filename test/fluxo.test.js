@@ -71,8 +71,11 @@ test('fluxo completo', { skip: !BASE && 'defina TEST_URL' }, async () => {
 
   // Publicar, acessar sem login, privar de novo.
   const { slug } = (await a('POST', `/api/montagens/${id}/publicar`)).dados;
+  assert.match(slug, /^[A-Za-z0-9_-]{32}$/); // link longo, impossível de adivinhar
   const anonimo = cliente();
-  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], total_fotos: 2, tem_musica: true });
+  assert.deepEqual((await anonimo('GET', `/api/p/${slug}`)).dados, { nomes: 'Ana & Bia', frases: ['eu te amo', 'quer casar comigo?'], total_fotos: 2, tem_musica: true, video: 'gerando' });
+  assert.equal((await fetch(`${BASE}/p/${slug}`)).headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
+  assert.equal((await anonimo('GET', `/api/p/${slug}/video`)).status, 404); // vídeo ainda não está pronto
   const somPublico = await fetch(`${BASE}/api/p/${slug}/musica`);
   assert.equal(somPublico.status, 200);
   assert.equal(somPublico.headers.get('content-type'), 'audio/mpeg');

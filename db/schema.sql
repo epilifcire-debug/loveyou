@@ -49,6 +49,9 @@ do $$ begin
   end if;
 end $$;
 alter table montagens add column if not exists musica bytea;
+-- Vídeo do link público (MP4 9:16 de um ciclo), gerado no servidor quando o dono publica.
+alter table montagens add column if not exists video bytea;
+alter table montagens add column if not exists video_estado text check (video_estado in ('gerando', 'pronto', 'erro'));
 create index if not exists montagens_usuario_idx on montagens(usuario_id, criado_em desc);
 
 -- Administrador Master (primeiro admin). Sem senha: defina pelo "Esqueci a senha"
