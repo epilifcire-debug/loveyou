@@ -106,14 +106,25 @@ window.Animacao = {
       o.drawImage(tmp, 0, 0);
     };
 
-    const drawText = (item) => (o) => {
+    // nitido: o texto inteiro, branco com brilho rosa em volta, para ler bem depois que as faíscas param.
+    const drawText = (item, nitido = false) => (o) => {
       o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
       let fs = H * item.size; o.font = `bold ${fs}px "Arial Black",Arial,sans-serif`;
       const widest = Math.max(...item.lines.map((l) => o.measureText(l).width));
-      const maxW = W * 0.86; if (widest > maxW) fs *= maxW / widest;
+      const maxW = W * 0.9; if (widest > maxW) fs *= maxW / widest;
       o.font = `bold ${fs}px "Arial Black",Arial,sans-serif`;
       const lh = fs * 1.25, y0 = H * 0.45 - (item.lines.length * lh) / 2 + lh / 2;
+      if (nitido) {
+        o.shadowColor = '#ff2d8a'; o.shadowBlur = fs * 0.45;
+        item.lines.forEach((l, i) => o.fillText(l, W / 2, y0 + i * lh)); // brilho
+        o.shadowBlur = fs * 0.12; o.shadowColor = 'rgba(18,6,18,0.9)';
+      }
       item.lines.forEach((l, i) => o.fillText(l, W / 2, y0 + i * lh));
+    };
+    const telaTexto = (item) => {
+      const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
+      drawText(item, true)(c.getContext('2d'));
+      return c;
     };
 
     function makeFire(start) {
@@ -136,7 +147,7 @@ window.Animacao = {
       if (foto && !(item.img.complete && item.img.naturalWidth)) return null; // foto ainda carregando: pula esta volta
       let pts = foto ? rasterTargets(drawFotoAlvo(item.img), fc, true) : rasterTargets(item.type === 'heart' ? drawHeart : drawText(item));
       if (!pts.length) return null;
-      const nitida = foto && pts.tela;
+      const nitida = foto ? pts.tela : item.type === 'text' && telaTexto(item);
       if (foto) { // o contorno do coração e faíscas soltas em volta da foto, como nos fogos
         const d = pts.dados, alfa = (p) => d[((p.y | 0) * W + (p.x | 0)) * 4 + 3];
         const contorno = rasterTargets((o) => { o.strokeStyle = '#fff'; o.lineWidth = cell * 2.5; heartPath(o); o.stroke(); });
@@ -204,13 +215,14 @@ window.Animacao = {
           if (b > 0.02) { ctx.globalAlpha = b * 0.35; dot(q.tx, q.ty, cell * 1.6, '#ff8fc7'); ctx.globalAlpha = b; dot(q.tx, q.ty, cell * 0.45, '#fff'); }
         }
       }
-      const brilho = s.brilho;
+      const brilho = s.brilho, texto = s.nitida && !s.foto, k = clamp((age - RISE - BURST) / 0.5);
       ctx.globalAlpha = 0.12;
       for (const q of brilho) dot(q.tx, q.ty, cell * 1.8, q.c);
       for (const q of brilho) {
-        ctx.globalAlpha = 0.8 + 0.2 * Math.sin(age * 5 + q.tw);
+        ctx.globalAlpha = (0.8 + 0.2 * Math.sin(age * 5 + q.tw)) * (texto ? 1 - 0.55 * k : 1); // no texto, as faíscas ficam de fundo
         dot(q.tx, q.ty, cell * 0.5 * (0.85 + 0.15 * Math.sin(age * 5 + q.tw)), q.c);
       }
+      if (texto) { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.drawImage(s.nitida, 0, 0); }
       ctx.globalAlpha = 1;
     }
 
@@ -219,7 +231,9 @@ window.Animacao = {
         const f = clamp((fa - q.delay) / FADE); if (f >= 1) continue;
         ctx.globalAlpha = 1 - f; pinta(q, q.tx + q.dx * 0.35 * f, q.ty + q.dy * 0.35 * f + f * f * cell * 6, cell * 0.5);
       }
-      if (s.foto && fa < 0.3) { ctx.globalAlpha = 1 - fa / 0.3; ctx.drawImage(s.nitida, 0, 0); } // foto nítida volta a ser faíscas
+      if (s.nitida && fa < 0.3) { // foto ou texto nítido volta a ser faíscas
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1 - fa / 0.3; ctx.drawImage(s.nitida, 0, 0);
+      }
       ctx.globalAlpha = 1;
     }
 
