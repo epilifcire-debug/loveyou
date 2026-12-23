@@ -2,6 +2,7 @@
 // mesma animação do navegador (public/js/animacao.js) num canvas do Node, quadro a quadro.
 import { createCanvas, loadImage, GlobalFonts, Path2D, ImageData, DOMMatrix } from '@napi-rs/canvas';
 import ffmpeg from '@ffmpeg-installer/ffmpeg';
+import { accessSync, chmodSync, copyFileSync, constants as fsc } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,7 @@ export async function renderizar({ nomes, frases = [], fotos, musica = null }, a
     if (musica) args.push('-map', '1:a', '-c:a', 'aac', '-b:a', '128k', '-af', `afade=t=out:st=${Math.max(0, duracao - 2).toFixed(2)}:d=2`);
     args.push('-movflags', '+faststart', saida);
 
-    const proc = spawn(ffmpeg.path, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    const proc = spawn(ffmpegExecutavel(), args, { stdio: ['pipe', 'ignore', 'pipe'] });
     let erroFfmpeg = '';
     proc.stderr.on('data', (d) => { erroFfmpeg += d; });
     const fim = new Promise((ok, falha) => {
@@ -88,4 +89,14 @@ export async function renderizar({ nomes, frases = [], fotos, musica = null }, a
   } finally {
     rmSync(pasta, { recursive: true, force: true });
   }
+}
+
+// O npm da Shard bloqueia o postinstall que dá permissão de execução ao ffmpeg, então garantimos aqui.
+function ffmpegExecutavel() {
+  const p = ffmpeg.path;
+  try { accessSync(p, fsc.X_OK); return p; } catch {}
+  try { chmodSync(p, 0o755); accessSync(p, fsc.X_OK); return p; } catch {}
+  const copia = join(tmpdir(), 'loveyou-ffmpeg');
+  copyFileSync(p, copia); chmodSync(copia, 0o755);
+  return copia;
 }
